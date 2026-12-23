@@ -7,7 +7,10 @@ import 'package:uuid/uuid.dart';
 import '../models/quadrant_enum.dart';
 import '../models/task_models.dart';
 import '../providers/task_provider.dart';
+import '../services/task_attachment_service.dart';
+import '../services/task_image_service.dart';
 import '../widgets/quadrant_button.dart';
+import '../widgets/task_image_attachments.dart';
 import '../widgets/text_fields.dart';
 import '../widgets/app_dialog.dart';
 
@@ -33,6 +36,9 @@ class _TaskEditScreenState extends ConsumerState<TaskEditScreen>
   late Quadrant? selectedQuadrant;
   late DateTime? selectedDate;
   late TimeOfDay? selectedTime;
+  late List<String> _imagePaths;
+  late List<String> _attachmentPaths;
+  bool _pickingImage = false;
 
   @override
   void initState() {
@@ -46,7 +52,43 @@ class _TaskEditScreenState extends ConsumerState<TaskEditScreen>
     selectedTime = widget.task?.dueDate != null
         ? TimeOfDay.fromDateTime(widget.task!.dueDate!)
         : null;
+    _imagePaths = List<String>.from(widget.task?.imagePaths ?? const []);
+    _attachmentPaths = List<String>.from(
+      widget.task?.attachmentPaths ?? const [],
+    );
+  }
 
+  Future<void> _pickImages() async {
+    if (_pickingImage) return;
+    setState(() => _pickingImage = true);
+    try {
+      final added = await TaskImageService.instance.pickImages();
+      if (!mounted || added.isEmpty) return;
+      setState(() {
+        _imagePaths = [..._imagePaths, ...added];
+      });
+    } finally {
+      if (mounted) setState(() => _pickingImage = false);
+    }
+  }
+
+  Future<void> _pickAttachments() async {
+    if (_pickingImage) return;
+    setState(() => _pickingImage = true);
+    try {
+      final res = await TaskAttachmentService.instance.pickVideosAndFiles();
+      if (!mounted || res.isEmpty) return;
+      setState(() {
+        if (res.imagePaths.isNotEmpty) {
+          _imagePaths = [..._imagePaths, ...res.imagePaths];
+        }
+        if (res.attachmentPaths.isNotEmpty) {
+          _attachmentPaths = [..._attachmentPaths, ...res.attachmentPaths];
+        }
+      });
+    } finally {
+      if (mounted) setState(() => _pickingImage = false);
+    }
   }
 
   @override
@@ -208,6 +250,28 @@ class _TaskEditScreenState extends ConsumerState<TaskEditScreen>
                     CustomNotesTextField(
                       controller: notesController,
                       colorScheme: colorScheme,
+                    ),
+                    SizedBox(height: sectionSpacing),
+                    TaskImageAttachmentsEditor(
+                      imagePaths: _imagePaths,
+                      attachmentPaths: _attachmentPaths,
+                      accentColor:
+                          selectedQuadrant?.color ?? colorScheme.primary,
+                      isBusy: _pickingImage,
+                      onPickImages: _pickImages,
+                      onPickAttachments: _pickAttachments,
+                      onRemoveAt: (index) {
+                        setState(() {
+                          _imagePaths = List<String>.from(_imagePaths)
+                            ..removeAt(index);
+                        });
+                      },
+                      onRemoveAttachmentAt: (index) {
+                        setState(() {
+                          _attachmentPaths = List<String>.from(_attachmentPaths)
+                            ..removeAt(index);
+                        });
+                      },
                     ),
                     SizedBox(height: sectionSpacing),
                     Text(
@@ -469,6 +533,8 @@ class _TaskEditScreenState extends ConsumerState<TaskEditScreen>
       isCompleted: widget.task?.isCompleted ?? false,
       createdAt: widget.task?.createdAt ?? DateTime.now(),
       updatedAt: DateTime.now(),
+      imagePaths: _imagePaths,
+      attachmentPaths: _attachmentPaths,
     );
 
     ref.read(taskProvider.notifier).updateTask(newTask);

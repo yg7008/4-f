@@ -24,13 +24,39 @@ extension QuadrantExtension on Quadrant {
   String get title {
     switch (this) {
       case Quadrant.urgentImportant:
-        return 'Urgent & Important';
+        return '重要且紧急';
       case Quadrant.notUrgentImportant:
-        return 'Not Urgent but Important';
+        return '重要不紧急';
       case Quadrant.urgentNotImportant:
-        return 'Urgent but Not Important';
+        return '紧急不重要';
       case Quadrant.notUrgentNotImportant:
-        return 'Not Urgent & Not Important';
+        return '不重要不紧急';
+    }
+  }
+
+  String get shortTag {
+    switch (this) {
+      case Quadrant.urgentImportant:
+        return 'Q1';
+      case Quadrant.notUrgentImportant:
+        return 'Q2';
+      case Quadrant.urgentNotImportant:
+        return 'Q3';
+      case Quadrant.notUrgentNotImportant:
+        return 'Q4';
+    }
+  }
+
+  String get actionHint {
+    switch (this) {
+      case Quadrant.urgentImportant:
+        return '立即处理';
+      case Quadrant.notUrgentImportant:
+        return '计划安排';
+      case Quadrant.urgentNotImportant:
+        return '委托/速办';
+      case Quadrant.notUrgentNotImportant:
+        return '暂缓/舍弃';
     }
   }
 

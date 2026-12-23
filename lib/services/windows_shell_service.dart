@@ -32,16 +32,16 @@ class WindowsShellService with TrayListener, WindowListener {
         // Fallback for systems that fail to render ICO tray assets.
         await trayManager.setIcon('assets/images/512x512_logo.png');
       }
-      await trayManager.setToolTip('Focus');
+      await trayManager.setToolTip('四象限 · Focus');
       await trayManager.setContextMenu(
         Menu(
           items: [
-            MenuItem(key: 'show', label: 'Show Focus'),
+            MenuItem(key: 'show', label: '显示主窗口'),
             MenuItem.separator(),
-            MenuItem(key: 'quick_add', label: 'Quick Add Task'),
-            MenuItem(key: 'command_palette', label: 'Open Command Palette'),
+            MenuItem(key: 'quick_add', label: '快速新建任务'),
+            MenuItem(key: 'command_palette', label: '打开命令面板'),
             MenuItem.separator(),
-            MenuItem(key: 'quit', label: 'Quit'),
+            MenuItem(key: 'quit', label: '退出'),
           ],
         ),
       );
@@ -49,6 +49,9 @@ class WindowsShellService with TrayListener, WindowListener {
       await hotKeyManager.register(
         _openPaletteHotKey,
         keyDownHandler: (_) async {
+          if (await windowManager.isMinimized()) {
+            await windowManager.restore();
+          }
           await windowManager.show();
           await windowManager.focus();
           DesktopEventBus.instance.emit(
@@ -88,10 +91,17 @@ class WindowsShellService with TrayListener, WindowListener {
         DesktopEventBus.instance.emit(DesktopShellEventType.openCommandPalette);
         break;
       case 'quit':
-        windowManager.setPreventClose(false);
-        windowManager.close();
+        _quitApp();
         break;
     }
+  }
+
+  Future<void> _quitApp() async {
+    try {
+      await dispose();
+    } catch (_) {}
+    await windowManager.setPreventClose(false);
+    await windowManager.destroy();
   }
 
   @override
@@ -100,18 +110,16 @@ class WindowsShellService with TrayListener, WindowListener {
   }
 
   @override
+  void onTrayIconRightMouseDown() {
+    trayManager.popUpContextMenu();
+  }
+
+  @override
   Future<void> onWindowClose() async {
     if (!Platform.isWindows) return;
     final isPreventClose = await windowManager.isPreventClose();
     if (isPreventClose) {
       await windowManager.hide();
-    }
-  }
-
-  @override
-  void onWindowMinimize() {
-    if (Platform.isWindows) {
-      windowManager.hide();
     }
   }
 }

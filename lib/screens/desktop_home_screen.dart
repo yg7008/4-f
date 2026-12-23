@@ -1,26 +1,33 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
-import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:focus/screens/desktop_task_edit_screen.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../models/quadrant_enum.dart';
 import '../models/task_models.dart';
 import '../providers/filter_provider.dart';
+import '../providers/overdue_popup_provider.dart';
+import '../providers/quadrant_names_provider.dart';
 import '../providers/show_completed_provider.dart';
 import '../providers/task_provider.dart';
 import '../services/desktop_event_bus.dart';
 import '../services/notification_service.dart';
-import '../widgets/command_palatte.dart';
-import '../widgets/desktop_settings_flyout.dart';
-import '../widgets/draggle_area.dart';
+import '../utils/quick_task_parser.dart';
 import '../widgets/app_dialog.dart';
-import '../widgets/task_tile.dart';
+import '../widgets/command_palatte.dart';
+import '../widgets/desktop_secondary_views.dart';
+import '../widgets/desktop_settings_flyout.dart';
+import '../widgets/desktop_task_drawer.dart';
+import '../widgets/overdue_reminder_dialog.dart';
+import '../widgets/task_image_attachments.dart';
+import '../widgets/draggle_area.dart';
+import '../widgets/quadrant_edit_dialog.dart';
 import '../widgets/window_controls.dart';
 
 class OpenCommandPaletteIntent extends Intent {
@@ -47,72 +54,12 @@ class OpenShortcutHelpIntent extends Intent {
   const OpenShortcutHelpIntent();
 }
 
-class SelectNextTaskIntent extends Intent {
-  const SelectNextTaskIntent();
-}
-
-class SelectPreviousTaskIntent extends Intent {
-  const SelectPreviousTaskIntent();
-}
-
-class OpenSelectedTaskIntent extends Intent {
-  const OpenSelectedTaskIntent();
-}
-
-class CompleteSelectedTaskIntent extends Intent {
-  const CompleteSelectedTaskIntent();
-}
-
-class DeleteSelectedTaskIntent extends Intent {
-  const DeleteSelectedTaskIntent();
-}
-
-class MoveSelectedTaskIntent extends Intent {
-  final Quadrant quadrant;
-  const MoveSelectedTaskIntent(this.quadrant);
-}
-
-class SelectQuadrantIntent extends Intent {
-  final Quadrant quadrant;
-  const SelectQuadrantIntent(this.quadrant);
-}
-
-class OpenCommandPaletteAction extends Action<OpenCommandPaletteIntent> {
-  final BuildContext context;
-  OpenCommandPaletteAction(this.context);
-
-  @override
-  void invoke(OpenCommandPaletteIntent intent) {
-    showDialog(context: context, builder: (context) => const CommandPalette());
-  }
-}
-
 const Color _q1 = Color(0xFFFF4757);
 const Color _q2 = Color(0xFF2ED573);
-const Color _q3 = Color(0xFFFFA726);
-const Color _q4 = Color(0xFF747D8C);
-
-Color _quadrantColor(Quadrant q) {
-  switch (q) {
-    case Quadrant.urgentImportant:       return _q1;
-    case Quadrant.notUrgentImportant:    return _q2;
-    case Quadrant.urgentNotImportant:    return _q3;
-    case Quadrant.notUrgentNotImportant: return _q4;
-  }
-}
-
-String _quadrantName(Quadrant q) {
-  switch (q) {
-    case Quadrant.urgentImportant:       return 'Do First';
-    case Quadrant.notUrgentImportant:    return 'Schedule';
-    case Quadrant.urgentNotImportant:    return 'Delegate';
-    case Quadrant.notUrgentNotImportant: return 'Eliminate';
-  }
-}
 
 bool _isDarkScheme(ColorScheme cs) => cs.brightness == Brightness.dark;
 
-Color _surfaceTone(ColorScheme cs, {double dark = 0.72, double light = 0.86}) {
+Color _surfaceTone(ColorScheme cs, {double dark = 0.78, double light = 0.94}) {
   return cs.surface.withValues(alpha: _isDarkScheme(cs) ? dark : light);
 }
 
@@ -126,24 +73,27 @@ Color _surfaceInk(
 
 BoxDecoration _glassBox(
   ColorScheme cs, {
-  double radius = 16,
+  double radius = 14,
   double borderOpacity = 0.10,
+  Color? borderColor,
+  double borderWidth = 0.6,
 }) {
   return BoxDecoration(
     color: _surfaceTone(cs),
     borderRadius: BorderRadius.circular(radius),
     border: Border.all(
-      color: _surfaceInk(
-        cs,
-        dark: borderOpacity,
-        light: borderOpacity + 0.06,
-      ),
-      width: 0.5,
+      color: borderColor ??
+          _surfaceInk(
+            cs,
+            dark: borderOpacity,
+            light: borderOpacity + 0.06,
+          ),
+      width: borderWidth,
     ),
   );
 }
 
-ui.ImageFilter _blurFilter() => ui.ImageFilter.blur(sigmaX: 24, sigmaY: 24);
+ui.ImageFilter _blurFilter() => ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20);
 
 class _PillButton extends StatelessWidget {
   final String label;
@@ -164,44 +114,47 @@ class _PillButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = color ?? Theme.of(context).colorScheme.primary;
     final cs = Theme.of(context).colorScheme;
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 140),
-        height: 30,
-        padding: const EdgeInsets.symmetric(horizontal: 13),
-        decoration: BoxDecoration(
-          color: filled
-              ? c.withValues(alpha: 0.18)
-              : _surfaceInk(cs, dark: 0.06, light: 0.10),
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          height: 34,
+          padding: const EdgeInsets.symmetric(horizontal: 13),
+          decoration: BoxDecoration(
             color: filled
-                ? c.withValues(alpha: 0.35)
-                : _surfaceInk(cs, dark: 0.10, light: 0.18),
-            width: 0.5,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (icon != null) ...[
-              Icon(
-                icon,
-                size: 13,
-                color: filled ? c : _surfaceInk(cs, dark: 0.55, light: 0.75),
-              ),
-              const SizedBox(width: 5),
-            ],
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                color: filled ? c : _surfaceInk(cs, dark: 0.55, light: 0.75),
-              ),
+                ? c.withValues(alpha: 0.16)
+                : _surfaceInk(cs, dark: 0.06, light: 0.08),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: filled
+                  ? c.withValues(alpha: 0.38)
+                  : _surfaceInk(cs, dark: 0.10, light: 0.16),
+              width: 0.6,
             ),
-          ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                Icon(
+                  icon,
+                  size: 16,
+                  color: filled ? c : _surfaceInk(cs, dark: 0.65, light: 0.78),
+                ),
+                const SizedBox(width: 6),
+              ],
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  color: filled ? c : _surfaceInk(cs, dark: 0.75, light: 0.82),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -215,37 +168,40 @@ class _FloatingBackButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        height: 28,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        decoration: BoxDecoration(
-          color: _surfaceInk(cs, dark: 0.07, light: 0.10),
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: _surfaceInk(cs, dark: 0.10, light: 0.18),
-            width: 0.5,
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          height: 34,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            color: _surfaceInk(cs, dark: 0.07, light: 0.08),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: _surfaceInk(cs, dark: 0.10, light: 0.16),
+              width: 0.6,
+            ),
           ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.chevron_left_rounded,
-              size: 16,
-              color: _surfaceInk(cs, dark: 0.55, light: 0.75),
-            ),
-            const SizedBox(width: 2),
-            Text(
-              'Back',
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                color: _surfaceInk(cs, dark: 0.55, light: 0.75),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.chevron_left_rounded,
+                size: 18,
+                color: _surfaceInk(cs, dark: 0.7, light: 0.8),
               ),
-            ),
-          ],
+              const SizedBox(width: 3),
+              Text(
+                '返回四象限',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  color: _surfaceInk(cs, dark: 0.7, light: 0.8),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -257,53 +213,63 @@ class _FilterChips extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final filter  = ref.watch(filterProvider);
+    final filter = ref.watch(filterProvider);
     final cs = Theme.of(context).colorScheme;
-    final filters = [TaskViewFilter.All, TaskViewFilter.Daily, TaskViewFilter.Weekly];
-    final labels  = ['All', 'Today', 'Week'];
+    final filters = [
+      TaskViewFilter.All,
+      TaskViewFilter.Daily,
+      TaskViewFilter.Weekly,
+    ];
+    final labels = ['全部', '今天', '本周'];
 
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: _surfaceInk(cs, dark: 0.05, light: 0.08),
+        color: _surfaceInk(cs, dark: 0.05, light: 0.07),
         borderRadius: BorderRadius.circular(999),
         border: Border.all(
-          color: _surfaceInk(cs, dark: 0.08, light: 0.16),
-          width: 0.5,
+          color: _surfaceInk(cs, dark: 0.08, light: 0.14),
+          width: 0.6,
         ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: List.generate(filters.length, (i) {
           final selected = filter == filters[i];
-          return GestureDetector(
-            onTap: () {
-              ref.read(filterProvider.notifier).state = filters[i];
-              HapticFeedback.selectionClick();
-            },
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 3),
-              decoration: BoxDecoration(
-                color: selected
-                    ? _surfaceInk(cs, dark: 0.10, light: 0.16)
-                    : Colors.transparent,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(
-                  color: selected
-                      ? _surfaceInk(cs, dark: 0.12, light: 0.20)
-                      : Colors.transparent,
-                  width: 0.5,
+          return MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: GestureDetector(
+              onTap: () {
+                ref.read(filterProvider.notifier).state = filters[i];
+                HapticFeedback.selectionClick();
+              },
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 4,
                 ),
-              ),
-              child: Text(
-                labels[i],
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                decoration: BoxDecoration(
                   color: selected
-                      ? _surfaceInk(cs, dark: 0.92, light: 0.92)
-                      : _surfaceInk(cs, dark: 0.45, light: 0.68),
+                      ? _surfaceInk(cs, dark: 0.12, light: 0.14)
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: selected
+                        ? _surfaceInk(cs, dark: 0.14, light: 0.18)
+                        : Colors.transparent,
+                    width: 0.6,
+                  ),
+                ),
+                child: Text(
+                  labels[i],
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    color: selected
+                        ? _surfaceInk(cs, dark: 0.94, light: 0.92)
+                        : _surfaceInk(cs, dark: 0.50, light: 0.65),
+                  ),
                 ),
               ),
             ),
@@ -314,422 +280,68 @@ class _FilterChips extends ConsumerWidget {
   }
 }
 
-class _QuadrantItem extends StatelessWidget {
-  final Quadrant quadrant;
-  final bool selected;
-  final int count;
-  final VoidCallback onTap;
-  final ValueChanged<Task>? onTaskDropped;
-
-  const _QuadrantItem({
-    required this.quadrant,
-    required this.selected,
-    required this.count,
-    required this.onTap,
-    this.onTaskDropped,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final color = _quadrantColor(quadrant);
-    return DragTarget<Task>(
-      onWillAcceptWithDetails: (details) =>
-          onTaskDropped != null && details.data.quadrant != quadrant,
-      onAcceptWithDetails: (details) => onTaskDropped?.call(details.data),
-      builder: (context, candidateData, rejectedData) {
-        final dropActive = candidateData.isNotEmpty;
-        final highlighted = selected || dropActive;
-        return GestureDetector(
-          onTap: onTap,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 150),
-            margin: const EdgeInsets.only(bottom: 3),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            decoration: BoxDecoration(
-              color: dropActive
-                  ? color.withValues(alpha: 0.15)
-                  : highlighted
-                      ? _surfaceInk(cs, dark: 0.08, light: 0.14)
-                      : Colors.transparent,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: dropActive
-                    ? color.withValues(alpha: 0.45)
-                    : highlighted
-                        ? _surfaceInk(cs, dark: 0.10, light: 0.18)
-                        : Colors.transparent,
-                width: 0.5,
-              ),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 7,
-                  height: 7,
-                  decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    _quadrantName(quadrant),
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: highlighted ? FontWeight.w600 : FontWeight.w500,
-                      color: highlighted
-                          ? _surfaceInk(cs, dark: 0.92, light: 0.92)
-                          : _surfaceInk(cs, dark: 0.45, light: 0.68),
-                    ),
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                  decoration: BoxDecoration(
-                    color: _surfaceInk(cs, dark: 0.06, light: 0.10),
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(
-                      color: _surfaceInk(cs, dark: 0.08, light: 0.16),
-                      width: 0.5,
-                    ),
-                  ),
-                  child: Text(
-                    '$count',
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      color: _surfaceInk(cs, dark: 0.45, light: 0.68),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _TaskRow extends StatefulWidget {
-  final Task task;
-  final WidgetRef ref;
-  final ValueChanged<Quadrant> onMoveToQuadrant;
-  final bool selected;
-  final VoidCallback? onOpenTask;
-
-  const _TaskRow({
-    required this.task,
-    required this.ref,
-    required this.onMoveToQuadrant,
-    required this.selected,
-    this.onOpenTask,
-    super.key,
-  });
-
-  @override
-  State<_TaskRow> createState() => _TaskRowState();
-}
-
-class _TaskRowState extends State<_TaskRow> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs   = Theme.of(context).colorScheme;
-    final task = widget.task;
-
-    Widget taskDragHandle(Widget child) {
-      return LongPressDraggable<Task>(
-        data: task,
-        dragAnchorStrategy: pointerDragAnchorStrategy,
-        feedbackOffset: const Offset(18, 18),
-        feedback: Material(
-          color: Colors.transparent,
-          child: Opacity(
-            opacity: 0.95,
-            child: Container(
-              constraints: const BoxConstraints(maxWidth: 300),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-              decoration: BoxDecoration(
-                color: _surfaceInk(cs, dark: 0.10, light: 0.14),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: _surfaceInk(cs, dark: 0.14, light: 0.20),
-                  width: 0.5,
-                ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 7,
-                    height: 7,
-                    decoration: BoxDecoration(
-                      color: _quadrantColor(task.quadrant),
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 7),
-                  Flexible(
-                    child: Text(
-                      task.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: _surfaceInk(cs, dark: 0.92, light: 0.92),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        childWhenDragging: Opacity(opacity: 0.35, child: child),
-        child: child,
-      );
-    }
-
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit:  (_) => setState(() => _hovered = false),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 140),
-        decoration: BoxDecoration(
-          color: widget.selected
-              ? _quadrantColor(task.quadrant).withValues(alpha: 0.12)
-              : _hovered
-                  ? _surfaceInk(cs, dark: 0.08, light: 0.12)
-                  : _surfaceInk(cs, dark: 0.04, light: 0.08),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: widget.selected
-                ? _quadrantColor(task.quadrant).withValues(alpha: 0.42)
-                : _hovered
-                    ? _surfaceInk(cs, dark: 0.12, light: 0.18)
-                    : _surfaceInk(cs, dark: 0.07, light: 0.12),
-            width: widget.selected ? 1.0 : 0.5,
-          ),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            taskDragHandle(
-              TaskTile(
-                task: task,
-                key: ValueKey('${task.id}_${task.isCompleted}'),
-              ),
-            ),
-            AnimatedSize(
-              duration: const Duration(milliseconds: 140),
-              curve: Curves.easeOut,
-              child: _hovered
-                      || widget.selected
-                  ? Container(
-                      height: 30,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      decoration: BoxDecoration(
-                        border: Border(
-                          top: BorderSide(
-                            color: _surfaceInk(cs, dark: 0.07, light: 0.14),
-                            width: 0.5,
-                          ),
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          PopupMenuButton<Quadrant>(
-                            tooltip: 'Move to quadrant',
-                            color: cs.surface,
-                            onSelected: widget.onMoveToQuadrant,
-                            itemBuilder: (context) => Quadrant.values
-                                .where((q) => q != task.quadrant)
-                                .map(
-                                  (q) => PopupMenuItem<Quadrant>(
-                                    value: q,
-                                    child: Text(_quadrantName(q)),
-                                  ),
-                                )
-                                .toList(),
-                            child: _stripAction(
-                              icon: Icons.drive_file_move_rounded,
-                              label: 'Move',
-                              color: _surfaceInk(cs, dark: 0.55, light: 0.75),
-                              onTap: () {},
-                            ),
-                          ),
-                          _stripAction(
-                            icon: Icons.open_in_new_rounded,
-                            label: 'Open',
-                            color: _surfaceInk(cs, dark: 0.55, light: 0.75),
-                            onTap: widget.onOpenTask ?? () {},
-                          ),
-                          _stripAction(
-                            icon: Icons.check_circle_outline_rounded,
-                            label: 'Complete',
-                            color: _q2,
-                            onTap: () {
-                              widget.ref
-                                  .read(taskProvider.notifier)
-                                  .updateTask(task.copyWith(
-                                    isCompleted: true,
-                                    updatedAt: DateTime.now(),
-                                  ));
-                            },
-                          ),
-                          const Spacer(),
-                          _stripAction(
-                            icon: Icons.delete_outline_rounded,
-                            label: 'Delete',
-                            color: cs.error,
-                            onTap: () => widget.ref
-                                .read(taskProvider.notifier)
-                                .deleteTask(task.id),
-                          ),
-                        ],
-                      ),
-                    )
-                  : const SizedBox.shrink(),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _stripAction({
-    required IconData icon,
-    required String label,
-    required Color color,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(6),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 13, color: color),
-            const SizedBox(width: 4),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: color,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _StatChip extends StatelessWidget {
-  final String label;
-  final String value;
-  final Color valueColor;
-  final ColorScheme colorScheme;
-
-  const _StatChip({
-    required this.label,
-    required this.value,
-    required this.valueColor,
-    required this.colorScheme,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-        decoration: _glassBox(colorScheme, radius: 14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w600,
-                color: _surfaceInk(colorScheme, dark: 0.45, light: 0.68),
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              value,
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w700,
-                color: valueColor,
-                letterSpacing: -0.5,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _SearchPill extends StatelessWidget {
-  const _SearchPill();
+  final VoidCallback onTap;
+  const _SearchPill({required this.onTap});
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return Container(
-      width: 190,
-      height: 30,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      decoration: BoxDecoration(
-        color: _surfaceInk(cs, dark: 0.06, light: 0.10),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(
-          color: _surfaceInk(cs, dark: 0.10, light: 0.18),
-          width: 0.5,
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: 230,
+          height: 34,
+          padding: const EdgeInsets.symmetric(horizontal: 11),
+          decoration: BoxDecoration(
+            color: _surfaceInk(cs, dark: 0.06, light: 0.07),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: _surfaceInk(cs, dark: 0.10, light: 0.15),
+              width: 0.6,
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                Icons.search_rounded,
+                size: 16,
+                color: _surfaceInk(cs, dark: 0.45, light: 0.55),
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  '搜索任务或命令…',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    color: _surfaceInk(cs, dark: 0.45, light: 0.55),
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: _surfaceInk(cs, dark: 0.06, light: 0.08),
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(
+                    color: _surfaceInk(cs, dark: 0.08, light: 0.14),
+                    width: 0.5,
+                  ),
+                ),
+                child: Text(
+                  'Ctrl+K',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: _surfaceInk(cs, dark: 0.45, light: 0.58),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            Icons.search_rounded,
-            size: 13,
-            color: _surfaceInk(cs, dark: 0.35, light: 0.58),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              'Search tasks…',
-              style: TextStyle(
-                fontSize: 11.5,
-                color: _surfaceInk(cs, dark: 0.35, light: 0.58),
-              ),
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-            decoration: BoxDecoration(
-              color: _surfaceInk(cs, dark: 0.06, light: 0.10),
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(
-                color: _surfaceInk(cs, dark: 0.08, light: 0.16),
-                width: 0.5,
-              ),
-            ),
-            child: Text(
-              'Ctrl+K',
-              style: TextStyle(
-                fontSize: 10,
-                color: _surfaceInk(cs, dark: 0.35, light: 0.58),
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -749,34 +361,563 @@ class _SettingsPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return GestureDetector(
-      key: settingsKey,
-      onTap: () => showDesktopSettingsFlyout(
-        context,
-        settingsKey,
-        onToggleFocusMode: onToggleFocusMode,
-        onOpenShortcuts: onOpenShortcuts,
-      ),
-      child: Container(
-        width: 30,
-        height: 30,
-        decoration: BoxDecoration(
-          color: _surfaceInk(cs, dark: 0.06, light: 0.10),
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: _surfaceInk(cs, dark: 0.10, light: 0.18),
-            width: 0.5,
+    return Tooltip(
+      message: '设置 (Ctrl+,)',
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          key: settingsKey,
+          onTap: () => showDesktopSettingsFlyout(
+            context,
+            settingsKey,
+            onToggleFocusMode: onToggleFocusMode,
+            onOpenShortcuts: onOpenShortcuts,
           ),
-        ),
-        child: Icon(
-          Icons.settings_outlined,
-          size: 14,
-          color: _surfaceInk(cs, dark: 0.55, light: 0.75),
+          child: Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: _surfaceInk(cs, dark: 0.06, light: 0.08),
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(
+                color: _surfaceInk(cs, dark: 0.10, light: 0.16),
+                width: 0.6,
+              ),
+            ),
+            child: Icon(
+              Icons.settings_outlined,
+              size: 17,
+              color: _surfaceInk(cs, dark: 0.65, light: 0.78),
+            ),
+          ),
         ),
       ),
     );
   }
 }
+
+class _DesktopTaskCard extends StatefulWidget {
+  final Task task;
+  final String quadrantLabel;
+  final bool selected;
+  final VoidCallback onSelect;
+  final VoidCallback onOpen;
+  final VoidCallback onToggleComplete;
+  final VoidCallback onDelete;
+  final ValueChanged<Quadrant> onMoveToQuadrant;
+  final Map<Quadrant, String> quadrantNames;
+
+  const _DesktopTaskCard({
+    super.key,
+    required this.task,
+    required this.quadrantLabel,
+    required this.selected,
+    required this.onSelect,
+    required this.onOpen,
+    required this.onToggleComplete,
+    required this.onDelete,
+    required this.onMoveToQuadrant,
+    required this.quadrantNames,
+  });
+
+  @override
+  State<_DesktopTaskCard> createState() => _DesktopTaskCardState();
+}
+
+class _DesktopTaskCardState extends State<_DesktopTaskCard> {
+  bool _hovered = false;
+
+  String _formatChineseDueDate(DateTime due, bool isOverdue, bool isDueSoon) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final dueDay = DateTime(due.year, due.month, due.day);
+    final diffDays = dueDay.difference(today).inDays;
+    final hasTime = due.hour != 0 || due.minute != 0;
+    final timeStr = hasTime
+        ? ' ${due.hour.toString().padLeft(2, '0')}:${due.minute.toString().padLeft(2, '0')}'
+        : '';
+
+    String dateLabel;
+    if (diffDays == 0) {
+      dateLabel = '今天$timeStr';
+    } else if (diffDays == 1) {
+      dateLabel = '明天$timeStr';
+    } else if (diffDays == -1) {
+      dateLabel = '昨天$timeStr';
+    } else if (due.year == now.year) {
+      dateLabel = '${due.month}月${due.day}日$timeStr';
+    } else {
+      dateLabel = '${due.year}年${due.month}月${due.day}日$timeStr';
+    }
+
+    if (isOverdue) return '已逾期 · $dateLabel';
+    if (isDueSoon) return '即将到期 · $dateLabel';
+    return dateLabel;
+  }
+
+  Future<void> _showContextMenu(BuildContext context, Offset globalPos) async {
+    final cs = Theme.of(context).colorScheme;
+    final task = widget.task;
+    final choice = await showMenu<String>(
+      context: context,
+      color: cs.surface,
+      position: RelativeRect.fromLTRB(
+        globalPos.dx,
+        globalPos.dy,
+        globalPos.dx,
+        globalPos.dy,
+      ),
+      items: [
+        const PopupMenuItem(
+          value: 'edit',
+          child: Row(
+            children: [
+              Icon(Icons.edit_outlined, size: 16),
+              SizedBox(width: 8),
+              Text('编辑任务'),
+            ],
+          ),
+        ),
+        PopupMenuItem(
+          value: 'toggle',
+          child: Row(
+            children: [
+              Icon(
+                task.isCompleted
+                    ? Icons.undo_rounded
+                    : Icons.check_circle_outline_rounded,
+                size: 16,
+                color: _q2,
+              ),
+              const SizedBox(width: 8),
+              Text(task.isCompleted ? '恢复为待办' : '标记已完成'),
+            ],
+          ),
+        ),
+        const PopupMenuDivider(),
+        ...Quadrant.values
+            .where((q) => q != task.quadrant)
+            .map(
+              (q) => PopupMenuItem(
+                value: 'move:${q.index}',
+                child: Row(
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: q.color,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '移至 ${q.shortTag} · ${widget.quadrantNames[q] ?? q.title}',
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        const PopupMenuDivider(),
+        PopupMenuItem(
+          value: 'delete',
+          child: Row(
+            children: [
+              Icon(Icons.delete_outline_rounded, size: 16, color: cs.error),
+              const SizedBox(width: 8),
+              Text('删除任务', style: TextStyle(color: cs.error)),
+            ],
+          ),
+        ),
+      ],
+    );
+    if (choice == null) return;
+    if (choice == 'edit') {
+      widget.onOpen();
+    } else if (choice == 'toggle') {
+      widget.onToggleComplete();
+    } else if (choice == 'delete') {
+      widget.onDelete();
+    } else if (choice.startsWith('move:')) {
+      final idx = int.tryParse(choice.substring(5));
+      if (idx != null && idx >= 0 && idx < Quadrant.values.length) {
+        widget.onMoveToQuadrant(Quadrant.values[idx]);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final isDark = _isDarkScheme(cs);
+    final task = widget.task;
+    final qColor = task.quadrant.color;
+    final now = DateTime.now();
+    final isOverdue =
+        task.dueDate != null && task.dueDate!.isBefore(now) && !task.isCompleted;
+    final isDueSoon = task.dueDate != null &&
+        !task.isCompleted &&
+        !isOverdue &&
+        task.dueDate!.difference(now).inMinutes <= 60;
+
+    final cardContent = MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onSelect,
+        onDoubleTap: widget.onOpen,
+        onSecondaryTapDown: (details) =>
+            _showContextMenu(context, details.globalPosition),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          decoration: BoxDecoration(
+            color: widget.selected
+                ? qColor.withValues(alpha: isDark ? 0.11 : 0.05)
+                : _hovered
+                    ? _surfaceInk(cs, dark: 0.07, light: 0.045)
+                    : _surfaceInk(cs, dark: 0.035, light: 0.025),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: widget.selected
+                  ? qColor.withValues(alpha: isDark ? 0.45 : 0.35)
+                  : isOverdue
+                      ? _q1.withValues(alpha: 0.32)
+                      : _hovered
+                          ? _surfaceInk(cs, dark: 0.14, light: 0.14)
+                          : _surfaceInk(cs, dark: 0.07, light: 0.09),
+              width: widget.selected ? 1.0 : 0.7,
+            ),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(9.5),
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 140),
+                    width: widget.selected ? 3.5 : 0,
+                    color: qColor,
+                  ),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          MouseRegion(
+                            cursor: SystemMouseCursors.click,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: widget.onToggleComplete,
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.only(top: 1, right: 10),
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 140),
+                                  width: 20,
+                                  height: 20,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: task.isCompleted
+                                        ? qColor
+                                        : Colors.transparent,
+                                    border: Border.all(
+                                      color: task.isCompleted
+                                          ? qColor
+                                          : isOverdue
+                                              ? _q1
+                                              : _surfaceInk(
+                                                  cs,
+                                                  dark: 0.38,
+                                                  light: 0.35,
+                                                ),
+                                      width: 1.5,
+                                    ),
+                                  ),
+                                  child: task.isCompleted
+                                      ? const Icon(
+                                          Icons.check_rounded,
+                                          size: 14,
+                                          color: Colors.white,
+                                        )
+                                      : null,
+                                ),
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  task.title,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    height: 1.35,
+                                    fontWeight: task.isCompleted
+                                        ? FontWeight.w400
+                                        : FontWeight.w600,
+                                    color: task.isCompleted
+                                        ? _surfaceInk(
+                                            cs,
+                                            dark: 0.42,
+                                            light: 0.45,
+                                          )
+                                        : isOverdue
+                                            ? _q1
+                                            : cs.onSurface,
+                                    decoration: task.isCompleted
+                                        ? TextDecoration.lineThrough
+                                        : TextDecoration.none,
+                                    decorationColor: _surfaceInk(
+                                      cs,
+                                      dark: 0.42,
+                                      light: 0.45,
+                                    ),
+                                  ),
+                                ),
+                                if (task.notes != null &&
+                                    task.notes!.trim().isNotEmpty &&
+                                    task.notes!.trim() !=
+                                        task.title.trim()) ...[
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    task.notes!.trim(),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      color: _surfaceInk(
+                                        cs,
+                                        dark: 0.50,
+                                        light: 0.56,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                if (task.imagePaths.isNotEmpty ||
+                                    task.attachmentPaths.isNotEmpty) ...[
+                                  const SizedBox(height: 6),
+                                  TaskImagePreviewStrip(
+                                    imagePaths: task.imagePaths,
+                                    attachmentPaths: task.attachmentPaths,
+                                    thumbSize: 38,
+                                    maxVisible: 3,
+                                  ),
+                                ],
+                                if (task.dueDate != null) ...[
+                                  const SizedBox(height: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isOverdue
+                                          ? _q1.withValues(alpha: 0.12)
+                                          : isDueSoon
+                                              ? const Color(0xFFFFA726)
+                                                  .withValues(alpha: 0.14)
+                                              : _surfaceInk(
+                                                  cs,
+                                                  dark: 0.07,
+                                                  light: 0.06,
+                                                ),
+                                      borderRadius: BorderRadius.circular(5),
+                                      border: Border.all(
+                                        color: isOverdue
+                                            ? _q1.withValues(alpha: 0.35)
+                                            : _surfaceInk(
+                                                cs,
+                                                dark: 0.10,
+                                                light: 0.12,
+                                              ),
+                                        width: 0.5,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          isOverdue
+                                              ? Icons.warning_amber_rounded
+                                              : isDueSoon
+                                                  ? Icons.timer_outlined
+                                                  : Icons.schedule_rounded,
+                                          size: 13,
+                                          color: isOverdue
+                                              ? _q1
+                                              : isDueSoon
+                                                  ? const Color(0xFFFFA726)
+                                                  : _surfaceInk(
+                                                      cs,
+                                                      dark: 0.58,
+                                                      light: 0.62,
+                                                    ),
+                                        ),
+                                        const SizedBox(width: 5),
+                                        Flexible(
+                                          child: Text(
+                                            _formatChineseDueDate(
+                                              task.dueDate!,
+                                              isOverdue,
+                                              isDueSoon,
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w500,
+                                              color: isOverdue
+                                                  ? _q1
+                                                  : isDueSoon
+                                                      ? const Color(0xFFFFA726)
+                                                      : _surfaceInk(
+                                                          cs,
+                                                          dark: 0.65,
+                                                          light: 0.68,
+                                                        ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          AnimatedOpacity(
+                            duration: const Duration(milliseconds: 120),
+                            opacity: _hovered || widget.selected ? 1.0 : 0.0,
+                            child: IgnorePointer(
+                              ignoring: !(_hovered || widget.selected),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Tooltip(
+                                    message: '编辑详情',
+                                    child: InkWell(
+                                      onTap: widget.onOpen,
+                                      borderRadius: BorderRadius.circular(6),
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(5),
+                                        child: Icon(
+                                          Icons.edit_outlined,
+                                          size: 16,
+                                          color: _surfaceInk(
+                                            cs,
+                                            dark: 0.65,
+                                            light: 0.65,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  Tooltip(
+                                    message: '更多操作（或右键）',
+                                    child: Builder(
+                                      builder: (btnCtx) => InkWell(
+                                        onTap: () {
+                                          final box = btnCtx.findRenderObject()
+                                              as RenderBox?;
+                                          if (box == null) return;
+                                          final pos = box.localToGlobal(
+                                            Offset(0, box.size.height),
+                                          );
+                                          _showContextMenu(context, pos);
+                                        },
+                                        borderRadius: BorderRadius.circular(6),
+                                        child: Padding(
+                                          padding: const EdgeInsets.all(5),
+                                          child: Icon(
+                                            Icons.more_horiz_rounded,
+                                            size: 17,
+                                            color: _surfaceInk(
+                                              cs,
+                                              dark: 0.60,
+                                              light: 0.60,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    return Draggable<Task>(
+      data: task,
+      dragAnchorStrategy: pointerDragAnchorStrategy,
+      feedback: Material(
+        color: Colors.transparent,
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 280),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: cs.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: qColor.withValues(alpha: 0.6), width: 1.2),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.25),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(color: qColor, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  task.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: cs.onSurface,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      childWhenDragging: Opacity(opacity: 0.35, child: cardContent),
+      child: cardContent,
+    );
+  }
+}
+
+enum _DesktopViewMode { matrix, schedule, review }
 
 class DesktopHomeScreen extends ConsumerStatefulWidget {
   const DesktopHomeScreen({super.key});
@@ -789,27 +930,48 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
     with TickerProviderStateMixin {
   late final AnimationController _fadeCtrl;
   late final Animation<double> _fadeAnim;
-  late final ProviderSubscription<List<Task>> _taskSubscription;
   StreamSubscription<DesktopShellEvent>? _desktopShellSub;
+  ProviderSubscription<List<Task>>? _taskReminderSub;
   Timer? _dueReminderTimer;
   final FocusNode _homeFocusNode = FocusNode();
-  final ScrollController _taskListController = ScrollController();
   final ScrollController _focusTaskListController = ScrollController();
-  final Set<String> _dueReminderShown = <String>{};
+  final Map<String, DateTime> _taskSnoozedUntil = <String, DateTime>{};
+  final Map<String, DateTime> _taskLastToastAt = <String, DateTime>{};
+  bool _isOverdueDialogOpen = false;
+  static const Duration _overdueRepeatInterval = Duration(minutes: 30);
   final Map<String, GlobalKey> _taskRowKeys = <String, GlobalKey>{};
 
+  late final Map<Quadrant, TextEditingController> _quickAddControllers;
+  late final Map<Quadrant, FocusNode> _quickAddFocusNodes;
+  late final Map<Quadrant, ScrollController> _quadrantScrollControllers;
+
   Quadrant _selectedQuadrant = Quadrant.urgentImportant;
+  Quadrant? _hoveredQuadrant;
   String? _selectedTaskId;
   bool _isFocusMode = false;
+  _DesktopViewMode _viewMode = _DesktopViewMode.matrix;
+  bool _drawerOpen = false;
+  Task? _drawerTask;
+  Quadrant _drawerInitialQuadrant = Quadrant.urgentImportant;
 
   final GlobalKey _settingsKey = GlobalKey();
 
   @override
   void initState() {
     super.initState();
+    _quickAddControllers = {
+      for (final q in Quadrant.values) q: TextEditingController(),
+    };
+    _quickAddFocusNodes = {
+      for (final q in Quadrant.values) q: FocusNode(),
+    };
+    _quadrantScrollControllers = {
+      for (final q in Quadrant.values) q: ScrollController(),
+    };
+
     _fadeCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 380),
+      duration: const Duration(milliseconds: 320),
     );
     _fadeAnim = CurvedAnimation(parent: _fadeCtrl, curve: Curves.easeOut);
     _fadeCtrl.forward();
@@ -817,23 +979,13 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
       if (mounted) _homeFocusNode.requestFocus();
     });
 
-    _taskSubscription = ref.listenManual<List<Task>>(
-      taskProvider,
-      (prev, curr) {
-        if (!mounted || prev == null || prev.length <= curr.length) return;
-        final completed = prev.where(
-          (t) => !curr.any((c) => c.id == t.id),
-        ).firstOrNull;
-        if (completed != null) {
-          _showSnackbar(context, completed);
-        }
-      },
-    );
-
     _desktopShellSub = DesktopEventBus.instance.stream.listen((event) async {
       if (!mounted) return;
       switch (event.type) {
         case DesktopShellEventType.showWindow:
+          if (await windowManager.isMinimized()) {
+            await windowManager.restore();
+          }
           await windowManager.show();
           await windowManager.focus();
           break;
@@ -841,8 +993,12 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
           _openCommandPalette();
           break;
         case DesktopShellEventType.quickAddTask:
+          if (await windowManager.isMinimized()) {
+            await windowManager.restore();
+          }
           await windowManager.show();
           await windowManager.focus();
+          if (!mounted) break;
           _navigateToAddTask(context);
           break;
       }
@@ -851,22 +1007,40 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
     final notificationService = NotificationService();
     notificationService.initialize();
     notificationService.onNotificationResponse = _handleNotificationResponse;
+    _taskReminderSub = ref.listenManual<List<Task>>(taskProvider, (
+      previous,
+      next,
+    ) {
+      _pruneReminderTracking(next);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          unawaited(_checkOverdueReminders());
+        }
+      });
+    }, fireImmediately: true);
     _dueReminderTimer = Timer.periodic(
-      const Duration(seconds: 45),
-      (_) => _checkDueReminderFallback(),
+      const Duration(seconds: 30),
+      (_) => unawaited(_checkOverdueReminders()),
     );
-    WidgetsBinding.instance.addPostFrameCallback((_) => _checkDueReminderFallback());
   }
 
   @override
   void dispose() {
-    _taskSubscription.close();
     _desktopShellSub?.cancel();
+    _taskReminderSub?.close();
     _dueReminderTimer?.cancel();
     NotificationService().onNotificationResponse = null;
     _homeFocusNode.dispose();
-    _taskListController.dispose();
     _focusTaskListController.dispose();
+    for (final c in _quickAddControllers.values) {
+      c.dispose();
+    }
+    for (final f in _quickAddFocusNodes.values) {
+      f.dispose();
+    }
+    for (final s in _quadrantScrollControllers.values) {
+      s.dispose();
+    }
     _fadeCtrl.dispose();
     super.dispose();
   }
@@ -875,13 +1049,34 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
     return _taskRowKeys.putIfAbsent(taskId, GlobalKey.new);
   }
 
+  List<Task> _tasksInQuadrant(List<Task> filteredTasks, Quadrant q) {
+    final list = filteredTasks.where((t) => t.quadrant == q).toList();
+    list.sort((a, b) {
+      if (a.isCompleted != b.isCompleted) {
+        return a.isCompleted ? 1 : -1;
+      }
+      if (!a.isCompleted) {
+        if (a.dueDate != null && b.dueDate != null) {
+          final cmp = a.dueDate!.compareTo(b.dueDate!);
+          if (cmp != 0) return cmp;
+        } else if (a.dueDate != null) {
+          return -1;
+        } else if (b.dueDate != null) {
+          return 1;
+        }
+      }
+      return b.updatedAt.compareTo(a.updatedAt);
+    });
+    return list;
+  }
+
   List<Task> _currentScopedTasks() {
     final tasks = ref.read(taskProvider);
     final filter = ref.read(filterProvider);
     final showCompleted = ref.read(showCompletedTasksProvider).value ?? false;
     final filtered = _filtered(tasks, filter, showCompleted);
-    return filtered
-        .where((t) => t.quadrant == _selectedQuadrant && !t.isCompleted)
+    return _tasksInQuadrant(filtered, _selectedQuadrant)
+        .where((t) => !t.isCompleted)
         .toList();
   }
 
@@ -954,12 +1149,22 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
   }
 
   void _openTask(Task task) {
-    Navigator.push(
-      context,
-      _fastRoute(DesktopTaskEditScreen(task: task)),
-    ).then((_) {
-      if (mounted) _homeFocusNode.requestFocus();
+    setState(() {
+      _selectedQuadrant = task.quadrant;
+      _selectedTaskId = task.id;
+      _drawerTask = task;
+      _drawerInitialQuadrant = task.quadrant;
+      _drawerOpen = true;
     });
+  }
+
+  void _closeDrawer() {
+    if (!_drawerOpen) return;
+    setState(() {
+      _drawerOpen = false;
+      _drawerTask = null;
+    });
+    if (mounted) _homeFocusNode.requestFocus();
   }
 
   void _openSelectedTask() {
@@ -968,31 +1173,120 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
     _openTask(task);
   }
 
+  Future<void> _toggleTaskCompletion(Task task) async {
+    final willComplete = !task.isCompleted;
+    await ref.read(taskProvider.notifier).setTaskCompletion(
+          task.id,
+          willComplete,
+        );
+    HapticFeedback.lightImpact();
+    if (willComplete && mounted) {
+      _showCompletionSnackbar(context, task);
+    }
+  }
+
   void _toggleSelectedTaskCompletion() {
     final task = _selectedTask();
     if (task == null) return;
-    ref.read(taskProvider.notifier).updateTask(
-          task.copyWith(
-            isCompleted: !task.isCompleted,
-            updatedAt: DateTime.now(),
-          ),
-        );
-    HapticFeedback.lightImpact();
+    _toggleTaskCompletion(task);
+  }
+
+  void _deleteTaskWithUndo(Task task) {
+    ref.read(taskProvider.notifier).removeFromState(task.id);
+    HapticFeedback.mediumImpact();
+
+    final bottomPadding = !kIsWeb && Platform.isWindows ? 40.0 : 0.0;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    final controller = messenger.showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            const Icon(Icons.delete_outline_rounded, color: Colors.white, size: 16),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                '已删除「${task.title}」',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white, fontSize: 14),
+              ),
+            ),
+          ],
+        ),
+        backgroundColor: Colors.red.shade600,
+        behavior: SnackBarBehavior.floating,
+        margin: EdgeInsets.fromLTRB(16, 16, 16, 16 + bottomPadding),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        duration: const Duration(seconds: 4),
+        action: SnackBarAction(
+          label: '撤销',
+          textColor: Colors.white,
+          onPressed: () {
+            ref.read(taskProvider.notifier).restoreTask(task);
+            HapticFeedback.selectionClick();
+          },
+        ),
+      ),
+    );
+
+    controller.closed.then((reason) {
+      if (reason != SnackBarClosedReason.action) {
+        ref.read(taskProvider.notifier).commitDelete(task.id);
+      }
+    });
   }
 
   void _deleteSelectedTask() {
     final task = _selectedTask();
     if (task == null) return;
-    ref.read(taskProvider.notifier).deleteTask(task.id);
+    _deleteTaskWithUndo(task);
+  }
+
+  void _moveTaskToQuadrant(Task task, Quadrant quadrant) {
+    if (task.quadrant == quadrant) return;
+    ref.read(taskProvider.notifier).moveTaskToQuadrant(task.id, quadrant);
+    setState(() {
+      _selectedQuadrant = quadrant;
+      _selectedTaskId = task.id;
+    });
     HapticFeedback.mediumImpact();
   }
 
   void _moveSelectedTaskToQuadrant(Quadrant quadrant) {
     final task = _selectedTask();
     if (task == null || task.quadrant == quadrant) return;
-    ref.read(taskProvider.notifier).moveTaskToQuadrant(task.id, quadrant);
-    setState(() => _selectedQuadrant = quadrant);
-    HapticFeedback.mediumImpact();
+    _moveTaskToQuadrant(task, quadrant);
+  }
+
+  Future<void> _submitQuickAdd(Quadrant quadrant) async {
+    final controller = _quickAddControllers[quadrant]!;
+    final raw = controller.text.trim();
+    if (raw.isEmpty) return;
+
+    final parsed = QuickTaskParser.parse(raw);
+    await ref.read(taskProvider.notifier).addTask(
+          title: parsed.title,
+          quadrant: quadrant,
+          dueDate: parsed.dueDate,
+        );
+    controller.clear();
+    if (mounted) {
+      setState(() => _selectedQuadrant = quadrant);
+      _quickAddFocusNodes[quadrant]?.requestFocus();
+    }
+    HapticFeedback.lightImpact();
+  }
+
+  Future<void> _renameQuadrant(Quadrant quadrant, String currentName) async {
+    await showAppDialog(
+      context: context,
+      builder: (_) => QuadrantEditDialog(
+        quadrant: quadrant,
+        currentName: currentName,
+      ),
+    );
+    if (mounted) _homeFocusNode.requestFocus();
   }
 
   void _openCommandPalette() {
@@ -1018,7 +1312,47 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
     });
   }
 
-  void _handleNotificationResponse(NotificationResponse response) {
+  Future<void> _bringWindowToFront({bool flashTopMost = false}) async {
+    if (kIsWeb || !(Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
+      return;
+    }
+    try {
+      if (await windowManager.isMinimized()) {
+        await windowManager.restore();
+      }
+      await windowManager.show();
+      if (flashTopMost && Platform.isWindows) {
+        await windowManager.setAlwaysOnTop(true);
+      }
+      await windowManager.focus();
+      if (flashTopMost && Platform.isWindows) {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        await windowManager.setAlwaysOnTop(false);
+      }
+    } catch (_) {
+      // Ignore in test environments where window_manager native channel is absent.
+    }
+  }
+
+  void _pruneReminderTracking(List<Task> tasks) {
+    final now = DateTime.now();
+    final activeOverdueIds = tasks
+        .where((t) => !t.isCompleted && t.dueDate != null && !t.dueDate!.isAfter(now))
+        .map((t) => t.id)
+        .toSet();
+    _taskSnoozedUntil.removeWhere((id, _) => !activeOverdueIds.contains(id));
+    _taskLastToastAt.removeWhere((id, _) => !activeOverdueIds.contains(id));
+  }
+
+  String _formatOverdueShortHint(DateTime dueDate) {
+    final diff = DateTime.now().difference(dueDate);
+    if (diff.inMinutes < 1) return '刚刚到期';
+    if (diff.inMinutes < 60) return '已逾期 ${diff.inMinutes} 分钟';
+    if (diff.inHours < 24) return '已逾期 ${diff.inHours} 小时';
+    return '已逾期 ${diff.inDays} 天';
+  }
+
+  Future<void> _handleNotificationResponse(NotificationResponse response) async {
     if (!mounted) return;
     String? taskId = response.payload;
     String action = response.actionId ?? '';
@@ -1031,61 +1365,207 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
       }
     }
 
-    if (taskId == null || taskId.isEmpty) return;
-
-    if (action == 'mark_done') {
-      final tasks = ref.read(taskProvider);
-      final task = tasks.where((t) => t.id == taskId).firstOrNull;
-      if (task != null && !task.isCompleted) {
-        ref.read(taskProvider.notifier).updateTask(
-              task.copyWith(
-                isCompleted: true,
-                updatedAt: DateTime.now(),
-              ),
-            );
+    if (action == 'open_overdue') {
+      await _bringWindowToFront(flashTopMost: true);
+      if (mounted) {
+        await _checkOverdueReminders(forcePopup: true);
       }
       return;
     }
 
-    if (action == 'open_task') {
-      final tasks = ref.read(taskProvider);
-      final task = tasks.where((t) => t.id == taskId).firstOrNull;
-      Navigator.push(
-        context,
-        _fastRoute(DesktopTaskEditScreen(task: task)),
-      );
+    if (taskId == null || taskId.isEmpty) {
+      await _bringWindowToFront();
       return;
+    }
+
+    final tasks = ref.read(taskProvider);
+    final task = tasks.where((t) => t.id == taskId).firstOrNull;
+    if (task == null) {
+      await _bringWindowToFront();
+      return;
+    }
+
+    if (action == 'mark_done') {
+      if (!task.isCompleted) {
+        await ref.read(taskProvider.notifier).setTaskCompletion(task.id, true);
+      }
+      return;
+    }
+
+    if (action == 'snooze_15') {
+      final nextDue = DateTime.now().add(const Duration(minutes: 15));
+      _taskSnoozedUntil.remove(task.id);
+      _taskLastToastAt.remove(task.id);
+      await ref
+          .read(taskProvider.notifier)
+          .updateTask(task.copyWith(dueDate: nextDue));
+      return;
+    }
+
+    // Default click on toast body or 'open_task' button: bring window up & open drawer.
+    await _bringWindowToFront();
+    if (!mounted) return;
+    _openTask(task);
+  }
+
+  Future<void> _checkOverdueReminders({bool forcePopup = false}) async {
+    if (!mounted) return;
+    final tasks = ref.read(taskProvider);
+    if (tasks.isEmpty) return;
+
+    final now = DateTime.now();
+    final overdueTasks = tasks
+        .where(
+          (t) =>
+              !t.isCompleted && t.dueDate != null && !t.dueDate!.isAfter(now),
+        )
+        .toList()
+      ..sort((a, b) {
+        final qCmp = a.quadrant.index.compareTo(b.quadrant.index);
+        if (qCmp != 0) return qCmp;
+        return a.dueDate!.compareTo(b.dueDate!);
+      });
+
+    if (overdueTasks.isEmpty) return;
+
+    final pendingTasks = forcePopup
+        ? overdueTasks
+        : overdueTasks.where((t) {
+            final snoozedUntil = _taskSnoozedUntil[t.id];
+            return snoozedUntil == null || !snoozedUntil.isAfter(now);
+          }).toList();
+
+    if (pendingTasks.isEmpty) return;
+
+    // 1. Fire Windows / desktop native toast notification.
+    final tasksToToast = forcePopup
+        ? pendingTasks
+        : pendingTasks.where((t) {
+            final lastSent = _taskLastToastAt[t.id];
+            return lastSent == null ||
+                now.difference(lastSent) >= _overdueRepeatInterval;
+          }).toList();
+
+    if (tasksToToast.isNotEmpty) {
+      for (final task in tasksToToast) {
+        _taskLastToastAt[task.id] = now;
+      }
+      unawaited(_sendOverdueDesktopToast(tasksToToast));
+    }
+
+    // 2. Show strong desktop popup dialog if enabled.
+    bool popupEnabled = true;
+    try {
+      popupEnabled = await ref.read(overduePopupProvider.future);
+    } catch (_) {
+      popupEnabled = ref.read(overduePopupProvider).value ?? true;
+    }
+    if (!forcePopup && !popupEnabled) return;
+    if (_isOverdueDialogOpen || !mounted) return;
+
+    _isOverdueDialogOpen = true;
+    unawaited(_bringWindowToFront(flashTopMost: true));
+    if (!mounted) {
+      _isOverdueDialogOpen = false;
+      return;
+    }
+
+    final batchIds = pendingTasks.map((t) => t.id).toList();
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: true,
+        barrierColor: Colors.black54,
+        builder: (dialogContext) => OverdueReminderDialog(
+          initialTasks: pendingTasks,
+          onCompleteTask: (task) async {
+            _taskSnoozedUntil.remove(task.id);
+            _taskLastToastAt.remove(task.id);
+            await ref
+                .read(taskProvider.notifier)
+                .setTaskCompletion(task.id, true);
+          },
+          onRescheduleTask: (task, nextDueDate) async {
+            _taskSnoozedUntil.remove(task.id);
+            _taskLastToastAt.remove(task.id);
+            await ref
+                .read(taskProvider.notifier)
+                .updateTask(task.copyWith(dueDate: nextDueDate));
+          },
+          onOpenTask: (task) {
+            _snoozeTaskIds(batchIds);
+            if (mounted) {
+              _openTask(task);
+            }
+          },
+          onSnoozeAll: () => _snoozeTaskIds(batchIds),
+        ),
+      );
+    } finally {
+      _snoozeTaskIds(batchIds);
+      _isOverdueDialogOpen = false;
     }
   }
 
-  void _checkDueReminderFallback() {
-    if (!mounted) return;
-    final tasks = ref.read(taskProvider);
+  void _snoozeTaskIds(Iterable<String> taskIds) {
+    final until = DateTime.now().add(_overdueRepeatInterval);
+    final currentTasks = ref.read(taskProvider);
     final now = DateTime.now();
-    final dueNow = tasks.where((t) {
-      return !t.isCompleted && t.dueDate != null && !t.dueDate!.isAfter(now);
-    });
-
-    for (final task in dueNow) {
-      if (_dueReminderShown.contains(task.id)) continue;
-      _dueReminderShown.add(task.id);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Reminder: ${task.title} is due'),
-          behavior: SnackBarBehavior.floating,
-          action: SnackBarAction(
-            label: 'Open',
-            onPressed: () {
-              Navigator.push(
-                context,
-                _fastRoute(DesktopTaskEditScreen(task: task)),
-              );
-            },
-          ),
-        ),
-      );
-      break;
+    for (final id in taskIds) {
+      final task = currentTasks.where((t) => t.id == id).firstOrNull;
+      if (task != null &&
+          !task.isCompleted &&
+          task.dueDate != null &&
+          !task.dueDate!.isAfter(now)) {
+        _taskSnoozedUntil[id] = until;
+      }
     }
+  }
+
+  Future<void> _sendOverdueDesktopToast(List<Task> tasks) async {
+    try {
+      final service = NotificationService();
+      if (!service.isSupported) return;
+      if (tasks.length == 1) {
+        final task = tasks.first;
+        await service.showNow(
+          id: service.notificationIdForTask(task.id),
+          title: '任务已逾期 · 请及时处理',
+          body: '「${task.title}」',
+          subtitle: task.dueDate != null
+              ? _formatOverdueShortHint(task.dueDate!)
+              : null,
+          payload: task.id,
+          urgent: true,
+          includeTaskActions: true,
+        );
+      } else {
+        final preview = tasks.take(3).map((t) => '• ${t.title}').join('\n');
+        final extra = tasks.length > 3 ? '\n等共 ${tasks.length} 项任务' : '';
+        await service.showNow(
+          id: 900001,
+          title: '有 ${tasks.length} 项任务已逾期',
+          body: '$preview$extra',
+          subtitle: '点击立即查看并处理',
+          payload: tasks.first.id,
+          urgent: true,
+          includeTaskActions: false,
+        );
+      }
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('Desktop overdue toast failed: $e');
+      }
+    }
+  }
+
+  bool _isEditingText() {
+    if (_quickAddFocusNodes.values.any((fn) => fn.hasFocus)) return true;
+    final primary = FocusManager.instance.primaryFocus;
+    final ctx = primary?.context;
+    if (ctx == null) return false;
+    if (ctx.widget is EditableText) return true;
+    return ctx.findAncestorWidgetOfExactType<EditableText>() != null;
   }
 
   Map<ShortcutActivator, Intent> get _shortcuts => {
@@ -1127,77 +1607,120 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
             const OpenShortcutHelpIntent(),
         const SingleActivator(LogicalKeyboardKey.f1):
             const OpenShortcutHelpIntent(),
-        const SingleActivator(LogicalKeyboardKey.arrowDown):
-            const SelectNextTaskIntent(),
-        const SingleActivator(LogicalKeyboardKey.keyJ):
-            const SelectNextTaskIntent(),
-        const SingleActivator(LogicalKeyboardKey.arrowUp):
-            const SelectPreviousTaskIntent(),
-        const SingleActivator(LogicalKeyboardKey.keyK):
-            const SelectPreviousTaskIntent(),
-        const SingleActivator(LogicalKeyboardKey.enter):
-            const OpenSelectedTaskIntent(),
-        const SingleActivator(LogicalKeyboardKey.space):
-            const CompleteSelectedTaskIntent(),
-        const SingleActivator(LogicalKeyboardKey.keyX):
-            const CompleteSelectedTaskIntent(),
-        const SingleActivator(LogicalKeyboardKey.delete):
-            const DeleteSelectedTaskIntent(),
-        const SingleActivator(LogicalKeyboardKey.backspace):
-            const DeleteSelectedTaskIntent(),
-        const SingleActivator(LogicalKeyboardKey.digit1, alt: true):
-            const MoveSelectedTaskIntent(Quadrant.urgentImportant),
-        const SingleActivator(LogicalKeyboardKey.digit2, alt: true):
-            const MoveSelectedTaskIntent(Quadrant.notUrgentImportant),
-        const SingleActivator(LogicalKeyboardKey.digit3, alt: true):
-            const MoveSelectedTaskIntent(Quadrant.urgentNotImportant),
-        const SingleActivator(LogicalKeyboardKey.digit4, alt: true):
-            const MoveSelectedTaskIntent(Quadrant.notUrgentNotImportant),
-        const SingleActivator(LogicalKeyboardKey.digit1):
-            const SelectQuadrantIntent(Quadrant.urgentImportant),
-        const SingleActivator(LogicalKeyboardKey.digit2):
-            const SelectQuadrantIntent(Quadrant.notUrgentImportant),
-        const SingleActivator(LogicalKeyboardKey.digit3):
-            const SelectQuadrantIntent(Quadrant.urgentNotImportant),
-        const SingleActivator(LogicalKeyboardKey.digit4):
-            const SelectQuadrantIntent(Quadrant.notUrgentNotImportant),
       };
 
   KeyEventResult _handleHomeKeyEvent(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
 
-    final isCtrlOrMeta =
-        HardwareKeyboard.instance.isControlPressed ||
+    final isCtrlOrMeta = HardwareKeyboard.instance.isControlPressed ||
         HardwareKeyboard.instance.isMetaPressed;
-    if (!isCtrlOrMeta) return KeyEventResult.ignored;
+    final isAlt = HardwareKeyboard.instance.isAltPressed;
+
+    if (isCtrlOrMeta) {
+      switch (event.logicalKey) {
+        case LogicalKeyboardKey.keyK:
+          _openCommandPalette();
+          return KeyEventResult.handled;
+        case LogicalKeyboardKey.keyN:
+          _navigateToAddTask(context);
+          return KeyEventResult.handled;
+        case LogicalKeyboardKey.keyF:
+          _toggleFocusMode();
+          return KeyEventResult.handled;
+        case LogicalKeyboardKey.keyH:
+          ref.read(showCompletedTasksProvider.notifier).toggle();
+          return KeyEventResult.handled;
+        case LogicalKeyboardKey.comma:
+          showDesktopSettingsFlyout(
+            context,
+            _settingsKey,
+            onToggleFocusMode: _toggleFocusMode,
+            onOpenShortcuts: _showShortcutsHelp,
+          );
+          return KeyEventResult.handled;
+        case LogicalKeyboardKey.slash:
+          _showShortcutsHelp();
+          return KeyEventResult.handled;
+        default:
+          return KeyEventResult.ignored;
+      }
+    }
+
+    // Never intercept typing inside quick-add or other text inputs.
+    if (_isEditingText()) {
+      return KeyEventResult.ignored;
+    }
+
+    if (isAlt) {
+      switch (event.logicalKey) {
+        case LogicalKeyboardKey.digit1:
+          _moveSelectedTaskToQuadrant(Quadrant.urgentImportant);
+          return KeyEventResult.handled;
+        case LogicalKeyboardKey.digit2:
+          _moveSelectedTaskToQuadrant(Quadrant.notUrgentImportant);
+          return KeyEventResult.handled;
+        case LogicalKeyboardKey.digit3:
+          _moveSelectedTaskToQuadrant(Quadrant.urgentNotImportant);
+          return KeyEventResult.handled;
+        case LogicalKeyboardKey.digit4:
+          _moveSelectedTaskToQuadrant(Quadrant.notUrgentNotImportant);
+          return KeyEventResult.handled;
+        default:
+          return KeyEventResult.ignored;
+      }
+    }
 
     switch (event.logicalKey) {
+      case LogicalKeyboardKey.escape:
+        if (_drawerOpen) {
+          _closeDrawer();
+          return KeyEventResult.handled;
+        }
+        if (_isFocusMode) {
+          _toggleFocusMode();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      case LogicalKeyboardKey.digit1:
+        _selectQuadrant(Quadrant.urgentImportant);
+        return KeyEventResult.handled;
+      case LogicalKeyboardKey.digit2:
+        _selectQuadrant(Quadrant.notUrgentImportant);
+        return KeyEventResult.handled;
+      case LogicalKeyboardKey.digit3:
+        _selectQuadrant(Quadrant.urgentNotImportant);
+        return KeyEventResult.handled;
+      case LogicalKeyboardKey.digit4:
+        _selectQuadrant(Quadrant.notUrgentNotImportant);
+        return KeyEventResult.handled;
+      case LogicalKeyboardKey.arrowDown:
+      case LogicalKeyboardKey.keyJ:
+        _selectTaskByOffset(1);
+        return KeyEventResult.handled;
+      case LogicalKeyboardKey.arrowUp:
       case LogicalKeyboardKey.keyK:
-        _openCommandPalette();
+        _selectTaskByOffset(-1);
         return KeyEventResult.handled;
-      case LogicalKeyboardKey.keyN:
-        _navigateToAddTask(context);
+      case LogicalKeyboardKey.enter:
+        _openSelectedTask();
         return KeyEventResult.handled;
-      case LogicalKeyboardKey.keyF:
-        _toggleFocusMode();
+      case LogicalKeyboardKey.space:
+      case LogicalKeyboardKey.keyX:
+        _toggleSelectedTaskCompletion();
         return KeyEventResult.handled;
-      case LogicalKeyboardKey.keyH:
-        ref.read(showCompletedTasksProvider.notifier).toggle();
-        return KeyEventResult.handled;
-      case LogicalKeyboardKey.comma:
-        showDesktopSettingsFlyout(
-          context,
-          _settingsKey,
-          onToggleFocusMode: _toggleFocusMode,
-          onOpenShortcuts: _showShortcutsHelp,
-        );
-        return KeyEventResult.handled;
-      case LogicalKeyboardKey.slash:
-        _showShortcutsHelp();
+      case LogicalKeyboardKey.delete:
+      case LogicalKeyboardKey.backspace:
+        _deleteSelectedTask();
         return KeyEventResult.handled;
       default:
         return KeyEventResult.ignored;
     }
+  }
+
+  void _selectQuadrant(Quadrant q) {
+    setState(() => _selectedQuadrant = q);
+    _syncSelectedTask();
+    HapticFeedback.selectionClick();
   }
 
   Map<Type, Action<Intent>> _actions(BuildContext ctx) => {
@@ -1228,50 +1751,6 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
             return null;
           },
         ),
-        SelectNextTaskIntent: CallbackAction<SelectNextTaskIntent>(
-          onInvoke: (_) {
-            _selectTaskByOffset(1);
-            return null;
-          },
-        ),
-        SelectPreviousTaskIntent: CallbackAction<SelectPreviousTaskIntent>(
-          onInvoke: (_) {
-            _selectTaskByOffset(-1);
-            return null;
-          },
-        ),
-        OpenSelectedTaskIntent: CallbackAction<OpenSelectedTaskIntent>(
-          onInvoke: (_) {
-            _openSelectedTask();
-            return null;
-          },
-        ),
-        CompleteSelectedTaskIntent: CallbackAction<CompleteSelectedTaskIntent>(
-          onInvoke: (_) {
-            _toggleSelectedTaskCompletion();
-            return null;
-          },
-        ),
-        DeleteSelectedTaskIntent: CallbackAction<DeleteSelectedTaskIntent>(
-          onInvoke: (_) {
-            _deleteSelectedTask();
-            return null;
-          },
-        ),
-        MoveSelectedTaskIntent: CallbackAction<MoveSelectedTaskIntent>(
-          onInvoke: (intent) {
-            _moveSelectedTaskToQuadrant(intent.quadrant);
-            return null;
-          },
-        ),
-        SelectQuadrantIntent: CallbackAction<SelectQuadrantIntent>(
-          onInvoke: (i) {
-            setState(() => _selectedQuadrant = i.quadrant);
-            _syncSelectedTask();
-            HapticFeedback.selectionClick();
-            return null;
-          },
-        ),
       };
 
   void _toggleFocusMode() {
@@ -1279,20 +1758,12 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
     HapticFeedback.mediumImpact();
   }
 
-  void _navigateToAddTask(BuildContext ctx) {
-    Navigator.push(
-      ctx,
-      _fastRoute(const DesktopTaskEditScreen()),
-    );
-  }
-
-  PageRouteBuilder<void> _fastRoute(Widget page) {
-    return PageRouteBuilder<void>(
-      pageBuilder: (_, __, ___) => page,
-      transitionDuration: Duration.zero,
-      reverseTransitionDuration: Duration.zero,
-      transitionsBuilder: (_, __, ___, child) => child,
-    );
+  void _navigateToAddTask(BuildContext ctx, {Quadrant? initialQuadrant}) {
+    setState(() {
+      _drawerTask = null;
+      _drawerInitialQuadrant = initialQuadrant ?? _selectedQuadrant;
+      _drawerOpen = true;
+    });
   }
 
   Future<void> _showShortcutsHelp() async {
@@ -1301,33 +1772,33 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
       builder: (ctx) {
         final cs = Theme.of(ctx).colorScheme;
         final globalShortcuts = <(String, String)>[
-          ('Open Command Palette', 'Ctrl + K'),
-          ('New Task', 'Ctrl + N'),
-          ('Toggle Focus Mode', 'Ctrl + F'),
-          ('Toggle Show Completed', 'Ctrl + H'),
-          ('Open Settings', 'Ctrl + ,'),
-          ('Show Shortcuts', 'Ctrl + / or F1'),
-          ('Select Quadrant 1-4', '1, 2, 3, 4'),
-          ('Next / Previous Task', 'J / K or Up / Down'),
-          ('Open Selected Task', 'Enter'),
-          ('Complete Selected Task', 'Space or X'),
-          ('Delete Selected Task', 'Delete or Backspace'),
-          ('Move Selected Task', 'Alt + 1, 2, 3, 4'),
+          ('打开命令面板', 'Ctrl + K'),
+          ('新建任务', 'Ctrl + N'),
+          ('切换专注模式', 'Ctrl + F'),
+          ('显示 / 隐藏已完成任务', 'Ctrl + H'),
+          ('打开设置', 'Ctrl + ,'),
+          ('查看快捷键说明', 'Ctrl + / 或 F1'),
+          ('选择第 1–4 象限', '1, 2, 3, 4'),
+          ('上 / 下切换任务', 'J / K 或 ↑ / ↓'),
+          ('打开当前选中任务', 'Enter'),
+          ('完成当前选中任务', 'Space 或 X'),
+          ('删除当前选中任务', 'Delete 或 Backspace'),
+          ('移动选中任务到指定象限', 'Alt + 1, 2, 3, 4'),
         ];
         final editorShortcuts = <(String, String)>[
-          ('Save Task', 'Ctrl + Enter'),
-          ('Cancel Edit', 'Esc'),
-          ('Toggle Priority Panel', 'Ctrl + Q'),
-          ('Cycle Quick Dates', 'Ctrl + D'),
-          ('Set Priority Quadrant', 'Ctrl + 1, 2, 3, 4'),
-          ('Set Quick Date', 'Ctrl + Shift + 1, 2, 3'),
-          ('Show Editor Shortcuts', '?'),
-          ('Navigate Fields', 'Tab'),
+          ('保存任务', 'Ctrl + Enter'),
+          ('取消编辑', 'Esc'),
+          ('展开 / 收起象限面板', 'Ctrl + Q'),
+          ('切换快捷日期', 'Ctrl + D'),
+          ('设置所属象限', 'Ctrl + 1, 2, 3, 4'),
+          ('设置快捷日期', 'Ctrl + Shift + 1, 2, 3'),
+          ('显示编辑器快捷键', '?'),
+          ('切换输入框焦点', 'Tab'),
         ];
         final paletteShortcuts = <(String, String)>[
-          ('Move Result Selection', 'Up / Down'),
-          ('Run Highlighted Result', 'Enter'),
-          ('Close Palette', 'Esc'),
+          ('上 / 下移动结果', '↑ / ↓'),
+          ('执行高亮命令或打开任务', 'Enter'),
+          ('关闭命令面板', 'Esc'),
         ];
 
         return AppDialogContainer(
@@ -1338,9 +1809,9 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Keyboard Shortcuts',
+                  '快捷键说明',
                   style: TextStyle(
-                    fontSize: 15,
+                    fontSize: 17,
                     fontWeight: FontWeight.w700,
                     color: cs.onSurface,
                   ),
@@ -1352,155 +1823,17 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          'Home',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color: cs.onSurface.withValues(alpha: 0.58),
-                          ),
-                        ),
+                        _shortcutSectionTitle('主界面', cs),
                         const SizedBox(height: 4),
-                        ...globalShortcuts.map(
-                          (s) => Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 5),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    s.$1,
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      color: cs.onSurface.withValues(alpha: 0.82),
-                                    ),
-                                  ),
-                                ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: cs.onSurface.withValues(alpha: 0.08),
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(
-                                      color: cs.onSurface.withValues(alpha: 0.14),
-                                      width: 0.5,
-                                    ),
-                                  ),
-                                  child: Text(
-                                    s.$2,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: cs.onSurface.withValues(alpha: 0.92),
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
+                        ...globalShortcuts.map((s) => _shortcutRow(s, cs)),
                         const SizedBox(height: 12),
-                        Text(
-                          'Task Editor',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color: cs.onSurface.withValues(alpha: 0.58),
-                          ),
-                        ),
+                        _shortcutSectionTitle('任务编辑', cs),
                         const SizedBox(height: 4),
-                        ...editorShortcuts.map(
-                          (s) => Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 5),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    s.$1,
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      color: cs.onSurface.withValues(alpha: 0.82),
-                                    ),
-                                  ),
-                                ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: cs.onSurface.withValues(alpha: 0.08),
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(
-                                      color: cs.onSurface.withValues(alpha: 0.14),
-                                      width: 0.5,
-                                    ),
-                                  ),
-                                  child: Text(
-                                    s.$2,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                      color: cs.onSurface.withValues(alpha: 0.72),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
+                        ...editorShortcuts.map((s) => _shortcutRow(s, cs)),
                         const SizedBox(height: 12),
-                        Text(
-                          'Command Palette',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color: cs.onSurface.withValues(alpha: 0.58),
-                          ),
-                        ),
+                        _shortcutSectionTitle('命令面板', cs),
                         const SizedBox(height: 4),
-                        ...paletteShortcuts.map(
-                          (s) => Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 5),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    s.$1,
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      color: cs.onSurface.withValues(alpha: 0.82),
-                                    ),
-                                  ),
-                                ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: cs.onSurface.withValues(alpha: 0.08),
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(
-                                      color: cs.onSurface.withValues(alpha: 0.14),
-                                      width: 0.5,
-                                    ),
-                                  ),
-                                  child: Text(
-                                    s.$2,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                      color: cs.onSurface.withValues(alpha: 0.72),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
+                        ...paletteShortcuts.map((s) => _shortcutRow(s, cs)),
                       ],
                     ),
                   ),
@@ -1509,7 +1842,7 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
                 SizedBox(
                   width: double.infinity,
                   child: AppDialogButton(
-                    label: 'Close',
+                    label: '关闭',
                     onTap: () => Navigator.pop(ctx),
                   ),
                 ),
@@ -1522,59 +1855,98 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
     if (mounted) _homeFocusNode.requestFocus();
   }
 
-  String _formatDueDate(DateTime d) {
-    final diff = d.difference(DateTime.now()).inDays;
-    if (diff < 0) return 'Overdue';
-    if (diff == 0) return 'Today';
-    if (diff == 1) return 'Tomorrow';
-    if (diff < 7) return '${diff}d';
-    return '${d.day}/${d.month}';
+  Widget _shortcutSectionTitle(String title, ColorScheme cs) {
+    return Text(
+      title,
+      style: TextStyle(
+        fontSize: 13,
+        fontWeight: FontWeight.w700,
+        color: cs.onSurface.withValues(alpha: 0.58),
+      ),
+    );
   }
 
-  String _timeAgo(DateTime time) {
-    final diff = DateTime.now().difference(time);
-    if (diff.inMinutes < 1) return 'now';
-    if (diff.inHours < 1) return '${diff.inMinutes}m';
-    if (diff.inDays < 1) return '${diff.inHours}h';
-    return '${diff.inDays}d';
+  Widget _shortcutRow((String, String) s, ColorScheme cs) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              s.$1,
+              style: TextStyle(
+                fontSize: 14,
+                color: cs.onSurface.withValues(alpha: 0.84),
+              ),
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: cs.onSurface.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: cs.onSurface.withValues(alpha: 0.14),
+                width: 0.5,
+              ),
+            ),
+            child: Text(
+              s.$2,
+              style: TextStyle(
+                fontSize: 12.5,
+                color: cs.onSurface.withValues(alpha: 0.92),
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   List<Task> _filtered(List<Task> tasks, TaskViewFilter f, bool showCompleted) {
     final now = DateTime.now();
+    Iterable<Task> result =
+        showCompleted ? tasks : tasks.where((t) => !t.isCompleted);
+
     switch (f) {
       case TaskViewFilter.Daily:
-        return tasks
-            .where((t) => t.dueDate != null && t.dueDate!.isSameDay(now))
-            .toList();
+        result = result.where(
+          (t) => t.dueDate != null && t.dueDate!.isSameDay(now),
+        );
+        break;
       case TaskViewFilter.Weekly:
-        return tasks
-            .where((t) =>
-                t.dueDate != null &&
-                t.dueDate!.isAfter(now.subtract(const Duration(days: 1))) &&
-                t.dueDate!.isBefore(now.add(const Duration(days: 7))))
-            .toList();
+        result = result.where(
+          (t) =>
+              t.dueDate != null &&
+              t.dueDate!.isAfter(now.subtract(const Duration(days: 1))) &&
+              t.dueDate!.isBefore(now.add(const Duration(days: 7))),
+        );
+        break;
       case TaskViewFilter.Monthly:
-        return tasks
-            .where((t) =>
-                t.dueDate != null &&
-                t.dueDate!.year == now.year &&
-                t.dueDate!.month == now.month)
-            .toList();
-      default:
-        return showCompleted
-            ? tasks
-            : tasks.where((t) => !t.isCompleted).toList();
+        result = result.where(
+          (t) =>
+              t.dueDate != null &&
+              t.dueDate!.year == now.year &&
+              t.dueDate!.month == now.month,
+        );
+        break;
+      case TaskViewFilter.All:
+        break;
     }
+    return result.toList();
   }
 
   double _productivityScore(List<Task> tasks) {
     if (tasks.isEmpty) return 0;
-    final done   = tasks.where((t) => t.isCompleted).length;
+    final done = tasks.where((t) => t.isCompleted).length;
     final onTime = tasks
-        .where((t) =>
-            t.isCompleted &&
-            t.dueDate != null &&
-            t.updatedAt.isBefore(t.dueDate!))
+        .where(
+          (t) =>
+              t.isCompleted &&
+              t.dueDate != null &&
+              t.updatedAt.isBefore(t.dueDate!),
+        )
         .length;
     return ((done / tasks.length) * 0.6 +
             (done > 0 ? onTime / done : 0.0) * 0.4) *
@@ -1583,28 +1955,31 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
 
   @override
   Widget build(BuildContext context) {
-    final cs            = Theme.of(context).colorScheme;
-    final tasks         = ref.watch(taskProvider);
-    final filter        = ref.watch(filterProvider);
+    final cs = Theme.of(context).colorScheme;
+    final tasks = ref.watch(taskProvider);
+    final filter = ref.watch(filterProvider);
     final showCompleted = ref.watch(showCompletedTasksProvider).value ?? false;
+    final quadrantNames = ref.watch(quadrantNamesProvider);
 
-    final all        = _filtered(tasks, filter, showCompleted);
+    final filteredTasks = _filtered(tasks, filter, showCompleted);
     _syncSelectedTask(
-      all
-          .where((t) => t.quadrant == _selectedQuadrant && !t.isCompleted)
+      _tasksInQuadrant(filteredTasks, _selectedQuadrant)
+          .where((t) => !t.isCompleted)
           .toList(),
     );
-    final doneCnt    = tasks
-        .where((t) =>
-            t.isCompleted &&
-            t.updatedAt.isAfter(
-                DateTime.now().subtract(const Duration(days: 1))))
+
+    final now = DateTime.now();
+    final pendingCnt = filteredTasks.where((t) => !t.isCompleted).length;
+    final doneCnt = tasks
+        .where((t) => t.isCompleted && t.updatedAt.isSameDay(now))
         .length;
-    final overdueCnt = all
-        .where((t) =>
-            !t.isCompleted &&
-            t.dueDate != null &&
-            t.dueDate!.isBefore(DateTime.now()))
+    final overdueCnt = filteredTasks
+        .where(
+          (t) =>
+              !t.isCompleted &&
+              t.dueDate != null &&
+              t.dueDate!.isBefore(now),
+        )
         .length;
     final score = _productivityScore(tasks);
 
@@ -1619,16 +1994,103 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
           behavior: HitTestBehavior.translucent,
           onTap: () => _homeFocusNode.requestFocus(),
           child: Scaffold(
-            backgroundColor: cs.surface,
+            backgroundColor: Theme.of(context).scaffoldBackgroundColor,
             body: FadeTransition(
               opacity: _fadeAnim,
               child: Column(
                 children: [
                   _buildMenuBar(cs),
+                  if (!_isFocusMode && _viewMode != _DesktopViewMode.review)
+                    _buildSummaryStrip(
+                      cs: cs,
+                      pendingCnt: pendingCnt,
+                      doneCnt: doneCnt,
+                      overdueCnt: overdueCnt,
+                      score: score,
+                      showCompleted: showCompleted,
+                    ),
                   Expanded(
-                    child: _isFocusMode
-                        ? _buildFocusView(all, cs)
-                        : _buildNormalView(all, cs, doneCnt, overdueCnt, score),
+                    child: LayoutBuilder(
+                      builder: (context, bodyConstraints) {
+                        final mainContent = _isFocusMode
+                            ? _buildFocusView(filteredTasks, cs, quadrantNames)
+                            : switch (_viewMode) {
+                                _DesktopViewMode.matrix => _buildNormalView(
+                                    filteredTasks,
+                                    cs,
+                                    quadrantNames,
+                                  ),
+                                _DesktopViewMode.schedule =>
+                                  DesktopScheduleView(
+                                    tasks: filteredTasks,
+                                    quadrantNames: quadrantNames,
+                                    selectedTaskId: _selectedTaskId,
+                                    onSelectTask: (t) => setState(() {
+                                      _selectedQuadrant = t.quadrant;
+                                      _selectedTaskId = t.id;
+                                    }),
+                                    onOpenTask: _openTask,
+                                    onToggleComplete: _toggleTaskCompletion,
+                                    onDeleteTask: _deleteTaskWithUndo,
+                                    onMoveTask: _moveTaskToQuadrant,
+                                    onAddTask: () =>
+                                        _navigateToAddTask(context),
+                                  ),
+                                _DesktopViewMode.review => DesktopReviewView(
+                                    allTasks: tasks,
+                                    quadrantNames: quadrantNames,
+                                    onOpenTask: _openTask,
+                                  ),
+                              };
+
+                        final drawer = _drawerOpen
+                            ? DesktopTaskDrawer(
+                                task: _drawerTask == null
+                                    ? null
+                                    : tasks
+                                            .where(
+                                              (t) => t.id == _drawerTask!.id,
+                                            )
+                                            .firstOrNull ??
+                                        _drawerTask,
+                                initialQuadrant: _drawerInitialQuadrant,
+                                onClose: _closeDrawer,
+                                onDelete: _deleteTaskWithUndo,
+                              )
+                            : null;
+
+                        if (drawer == null) return mainContent;
+
+                        if (bodyConstraints.maxWidth >= 960) {
+                          return Row(
+                            children: [
+                              Expanded(child: mainContent),
+                              drawer,
+                            ],
+                          );
+                        }
+
+                        return Stack(
+                          children: [
+                            Positioned.fill(child: mainContent),
+                            Positioned.fill(
+                              child: GestureDetector(
+                                onTap: _closeDrawer,
+                                child: Container(
+                                  color: Colors.black.withValues(alpha: 0.25),
+                                ),
+                              ),
+                            ),
+                            Positioned(
+                              top: 0,
+                              bottom: 0,
+                              right: 0,
+                              child: drawer,
+                            ),
+                          ],
+                        );
+                      },
+                    ),
                   ),
                 ],
               ),
@@ -1639,73 +2101,156 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
     );
   }
 
+  Widget _buildViewSwitcher(ColorScheme cs) {
+    final items = <(_DesktopViewMode, String, IconData)>[
+      (_DesktopViewMode.matrix, '矩阵', Icons.grid_view_rounded),
+      (_DesktopViewMode.schedule, '日程', Icons.calendar_today_rounded),
+      (_DesktopViewMode.review, '复盘', Icons.insights_rounded),
+    ];
+
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: _surfaceInk(cs, dark: 0.05, light: 0.07),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+          color: _surfaceInk(cs, dark: 0.08, light: 0.14),
+          width: 0.6,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: items.map((item) {
+          final (mode, label, icon) = item;
+          final selected = !_isFocusMode && _viewMode == mode;
+          return MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: GestureDetector(
+              onTap: () {
+                setState(() {
+                  _isFocusMode = false;
+                  _viewMode = mode;
+                });
+                HapticFeedback.selectionClick();
+              },
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 11,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: selected
+                      ? cs.surface
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(999),
+                  boxShadow: selected
+                      ? [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.06),
+                            blurRadius: 4,
+                            offset: const Offset(0, 1),
+                          ),
+                        ]
+                      : null,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      icon,
+                      size: 14,
+                      color: selected
+                          ? cs.primary
+                          : _surfaceInk(cs, dark: 0.55, light: 0.65),
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight:
+                            selected ? FontWeight.w700 : FontWeight.w500,
+                        color: selected
+                            ? cs.onSurface
+                            : _surfaceInk(cs, dark: 0.55, light: 0.68),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
   Widget _buildMenuBar(ColorScheme cs) {
-    final dividerColor = _surfaceInk(cs, dark: 0.07, light: 0.16);
+    const double barHeight = 52;
+    final dividerColor = _surfaceInk(cs, dark: 0.08, light: 0.14);
     return DraggableArea(
-      height: 52,
+      height: barHeight,
       backgroundColor: Colors.transparent,
       child: Container(
-        height: 52,
-        padding: const EdgeInsets.symmetric(horizontal: 14),
+        height: barHeight,
+        padding: const EdgeInsets.only(left: 14),
         decoration: BoxDecoration(
           border: Border(
-            bottom: BorderSide(
-              color: dividerColor,
-              width: 0.5,
-            ),
+            bottom: BorderSide(color: dividerColor, width: 0.6),
           ),
         ),
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final isWide = constraints.maxWidth >= 900;
+            final isWide = constraints.maxWidth >= 1000;
 
             final left = <Widget>[
-              WindowControls(colorScheme: cs),
-              const SizedBox(width: 12),
               Container(
-                width: 22,
-                height: 22,
+                width: 26,
+                height: 26,
                 decoration: BoxDecoration(
                   color: cs.primary.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: BorderRadius.circular(7),
                   border: Border.all(
                     color: cs.primary.withValues(alpha: 0.3),
                     width: 0.5,
                   ),
                 ),
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: BorderRadius.circular(7),
                   child: Image.asset(
                     'assets/images/512x512_logo.png',
                     fit: BoxFit.cover,
                   ),
                 ),
               ),
-              const SizedBox(width: 7),
+              const SizedBox(width: 9),
               Text(
-                'Focus',
+                '四象限',
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: 16,
                   fontWeight: FontWeight.w700,
                   color: cs.onSurface,
-                  letterSpacing: -0.2,
+                  letterSpacing: 0.2,
                 ),
               ),
               const SizedBox(width: 14),
-              const _SearchPill(),
+              _SearchPill(onTap: _openCommandPalette),
             ];
 
             final right = <Widget>[
+              _buildViewSwitcher(cs),
+              const SizedBox(width: 8),
               _PillButton(
-                label: 'Shortcuts',
-                icon: Icons.keyboard_command_key_rounded,
-                onTap: () => _showShortcutsHelp(),
+                label: _isFocusMode ? '退出专注' : '专注模式',
+                icon: Icons.center_focus_strong_rounded,
+                filled: _isFocusMode,
+                color: cs.primary,
+                onTap: _toggleFocusMode,
               ),
               const SizedBox(width: 8),
-              const _FilterChips(),
-              const SizedBox(width: 10),
               _PillButton(
-                label: 'New task',
+                label: '新建任务',
                 icon: Icons.add_rounded,
                 filled: true,
                 color: cs.primary,
@@ -1717,7 +2262,18 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
                 onToggleFocusMode: _toggleFocusMode,
                 onOpenShortcuts: _showShortcutsHelp,
               ),
+              const SizedBox(width: 10),
+              Container(
+                width: 1,
+                height: 20,
+                color: dividerColor,
+              ),
             ];
+
+            final windowControls = WindowControls(
+              colorScheme: cs,
+              height: barHeight,
+            );
 
             if (isWide) {
               return Row(
@@ -1725,20 +2281,28 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
                   ...left,
                   const Spacer(),
                   ...right,
+                  windowControls,
                 ],
               );
             }
 
-            return SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ...left,
-                  const SizedBox(width: 16),
-                  ...right,
-                ],
-              ),
+            return Row(
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ...left,
+                        const SizedBox(width: 16),
+                        ...right,
+                      ],
+                    ),
+                  ),
+                ),
+                windowControls,
+              ],
             );
           },
         ),
@@ -1746,96 +2310,141 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
     );
   }
 
-  Widget _buildNormalView(
-    List<Task> tasks,
-    ColorScheme cs,
-    int doneCnt,
-    int overdueCnt,
-    double score,
-  ) {
-    final pending  = tasks.where((t) => !t.isCompleted).toList();
-    final upcoming = List<Task>.from(pending)
-      ..sort((a, b) {
-        if (a.dueDate == null) return 1;
-        if (b.dueDate == null) return -1;
-        return a.dueDate!.compareTo(b.dueDate!);
-      });
-    final recentCompleted = tasks
-        .where(
-          (t) =>
-              t.isCompleted &&
-              t.updatedAt.isAfter(
-                DateTime.now().subtract(const Duration(hours: 24)),
-              ),
-        )
-        .toList()
-      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+  Widget _buildSummaryStrip({
+    required ColorScheme cs,
+    required int pendingCnt,
+    required int doneCnt,
+    required int overdueCnt,
+    required double score,
+    required bool showCompleted,
+  }) {
+    return Container(
+      height: 40,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(
+            color: _surfaceInk(cs, dark: 0.06, light: 0.10),
+            width: 0.5,
+          ),
+        ),
+      ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final isCompact = constraints.maxWidth < 980;
-          final isUltraWide = constraints.maxWidth >= 1500;
+          final isWide = constraints.maxWidth >= 780;
+          final metrics = <Widget>[
+            _summaryBadge(cs, '待办', '$pendingCnt', cs.primary),
+            const SizedBox(width: 14),
+            _summaryBadge(cs, '今日完成', '$doneCnt', _q2),
+            const SizedBox(width: 14),
+            _summaryBadge(
+              cs,
+              '已逾期',
+              '$overdueCnt',
+              overdueCnt > 0 ? _q1 : _surfaceInk(cs, dark: 0.5, light: 0.6),
+            ),
+            const SizedBox(width: 14),
+            _summaryBadge(
+              cs,
+              '完成率',
+              '${score.toStringAsFixed(0)}%',
+              _q2,
+            ),
+          ];
 
-          if (isCompact) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(height: 180, child: _buildSidebar(tasks, cs)),
-                const SizedBox(height: 8),
-                Expanded(child: _buildTaskList(tasks, cs)),
-                const SizedBox(height: 8),
-                SizedBox(
-                  height: 280,
-                  child: _buildInsights(
-                    tasks,
-                    cs,
-                    doneCnt,
-                    overdueCnt,
-                    score,
-                    upcoming,
-                    recentCompleted,
+          final controls = <Widget>[
+            const _FilterChips(),
+            const SizedBox(width: 10),
+            MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                onTap: () {
+                  ref.read(showCompletedTasksProvider.notifier).toggle();
+                  HapticFeedback.lightImpact();
+                },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 140),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: showCompleted
+                        ? cs.primary.withValues(alpha: 0.15)
+                        : _surfaceInk(cs, dark: 0.05, light: 0.06),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: showCompleted
+                          ? cs.primary.withValues(alpha: 0.35)
+                          : _surfaceInk(cs, dark: 0.10, light: 0.14),
+                      width: 0.5,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        showCompleted
+                            ? Icons.check_box_rounded
+                            : Icons.check_box_outline_blank_rounded,
+                        size: 15,
+                        color: showCompleted
+                            ? cs.primary
+                            : _surfaceInk(cs, dark: 0.55, light: 0.65),
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        '显示已完成',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: showCompleted
+                              ? cs.primary
+                              : _surfaceInk(cs, dark: 0.62, light: 0.72),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Tooltip(
+              message: '快捷键说明 (Ctrl+/)',
+              child: InkWell(
+                onTap: _showShortcutsHelp,
+                borderRadius: BorderRadius.circular(999),
+                child: Padding(
+                  padding: const EdgeInsets.all(5),
+                  child: Icon(
+                    Icons.help_outline_rounded,
+                    size: 17,
+                    color: _surfaceInk(cs, dark: 0.52, light: 0.60),
+                  ),
+                ),
+              ),
+            ),
+          ];
+
+          if (isWide) {
+            return Row(
+              children: [
+                ...metrics,
+                const Spacer(),
+                ...controls,
               ],
             );
           }
 
-          return Align(
-            alignment: Alignment.topCenter,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1600),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SizedBox(width: 210, child: _buildSidebar(tasks, cs)),
-                  const SizedBox(width: 8),
-                  Expanded(child: _buildTaskList(tasks, cs)),
-                  if (isUltraWide) ...[
-                    const SizedBox(width: 8),
-                    SizedBox(
-                      width: 250,
-                      child: _buildWideMatrixPanel(
-                        tasks: tasks,
-                        cs: cs,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(width: 8),
-                  SizedBox(
-                    width: 220,
-                    child: _buildInsights(
-                      tasks,
-                      cs,
-                      doneCnt,
-                      overdueCnt,
-                      score,
-                      upcoming,
-                      recentCompleted,
-                    ),
-                  ),
-                ],
-              ),
+          return SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ...metrics,
+                const SizedBox(width: 16),
+                ...controls,
+              ],
             ),
           );
         },
@@ -1843,637 +2452,663 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
     );
   }
 
-  Widget _buildWideMatrixPanel({
-    required List<Task> tasks,
-    required ColorScheme cs,
-  }) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
-      child: BackdropFilter(
-        filter: _blurFilter(),
-        child: Container(
-          decoration: _glassBox(cs, radius: 16),
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(Icons.grid_view_rounded, size: 13, color: cs.primary),
-                  const SizedBox(width: 6),
-                  Text(
-                    'Matrix overview',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: _surfaceInk(cs, dark: 0.92, light: 0.92),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Expanded(
-                child: GridView.count(
-                  physics: const NeverScrollableScrollPhysics(),
-                  crossAxisCount: 1,
-                  childAspectRatio: 2.25,
-                  mainAxisSpacing: 8,
-                  children: Quadrant.values.map((q) {
-                    final qTasks = tasks
-                        .where((t) => t.quadrant == q && !t.isCompleted)
-                        .toList();
-                    final overdue = qTasks
-                        .where(
-                          (t) =>
-                              t.dueDate != null &&
-                              t.dueDate!.isBefore(DateTime.now()),
-                        )
-                        .length;
-                    final top = qTasks
-                        .where((t) => t.dueDate != null)
-                        .toList()
-                      ..sort((a, b) => a.dueDate!.compareTo(b.dueDate!));
-                    final active = _selectedQuadrant == q;
-                    final color = _quadrantColor(q);
-
-                    return GestureDetector(
-                      onTap: () {
-                        setState(() => _selectedQuadrant = q);
-                        _syncSelectedTask(
-                          tasks
-                              .where((t) => t.quadrant == q && !t.isCompleted)
-                              .toList(),
-                        );
-                        HapticFeedback.selectionClick();
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: active
-                              ? color.withValues(alpha: 0.12)
-                              : _surfaceInk(cs, dark: 0.05, light: 0.08),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: active
-                                ? color.withValues(alpha: 0.45)
-                                : _surfaceInk(cs, dark: 0.08, light: 0.16),
-                            width: 0.5,
-                          ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Container(
-                                  width: 7,
-                                  height: 7,
-                                  decoration: BoxDecoration(
-                                    color: color,
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(
-                                    _quadrantName(q),
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      color: _surfaceInk(
-                                        cs,
-                                        dark: 0.92,
-                                        light: 0.92,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                Text(
-                                  '${qTasks.length}',
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w700,
-                                    color: color,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 5),
-                            Text(
-                              overdue > 0
-                                  ? '$overdue overdue'
-                                  : 'All on track',
-                              style: TextStyle(
-                                fontSize: 10,
-                                color: overdue > 0
-                                    ? _q1
-                                    : _surfaceInk(cs, dark: 0.45, light: 0.68),
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              top.isEmpty ? 'No due task set' : top.first.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                color: _surfaceInk(cs, dark: 0.55, light: 0.75),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                ),
-              ),
-              Divider(
-                color: _surfaceInk(cs, dark: 0.08, light: 0.16),
-                thickness: 0.5,
-                height: 16,
-              ),
-              Text(
-                'Tip: pick a quadrant to narrow attention.',
-                style: TextStyle(
-                  fontSize: 10.5,
-                  color: _surfaceInk(cs, dark: 0.45, light: 0.68),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSidebar(List<Task> tasks, ColorScheme cs) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
-      child: BackdropFilter(
-        filter: _blurFilter(),
-        child: Container(
-          decoration: _glassBox(cs, radius: 16),
-          padding: const EdgeInsets.all(10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-                child: Text(
-                  'Quadrants',
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w600,
-                    color: _surfaceInk(cs, dark: 0.45, light: 0.68),
-                    letterSpacing: 0.06,
-                  ),
-                ),
-              ),
-              ...Quadrant.values.map((q) {
-                final cnt = tasks
-                    .where((t) => t.quadrant == q && !t.isCompleted)
-                    .length;
-                return _QuadrantItem(
-                  quadrant: q,
-                  selected: _selectedQuadrant == q,
-                  count: cnt,
-                  onTap: () {
-                    setState(() => _selectedQuadrant = q);
-                    _syncSelectedTask(
-                      tasks
-                          .where((t) => t.quadrant == q && !t.isCompleted)
-                          .toList(),
-                    );
-                    HapticFeedback.selectionClick();
-                  },
-                  onTaskDropped: (task) {
-                    if (task.quadrant == q) return;
-                    ref.read(taskProvider.notifier).moveTaskToQuadrant(task.id, q);
-                    HapticFeedback.mediumImpact();
-                  },
-                );
-              }),
-              const Spacer(),
-              Divider(
-                color: _surfaceInk(cs, dark: 0.08, light: 0.16),
-                thickness: 0.5,
-                height: 16,
-              ),
-              _PillButton(
-                label: _isFocusMode ? 'Exit Focus' : 'Focus Mode',
-                icon: Icons.center_focus_strong_rounded,
-                filled: _isFocusMode,
-                color: cs.primary,
-                onTap: _toggleFocusMode,
-              ),
-              const SizedBox(height: 6),
-              _PillButton(
-                label: 'New task',
-                icon: Icons.add_rounded,
-                filled: true,
-                color: cs.primary,
-                onTap: () => _navigateToAddTask(context),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTaskList(List<Task> tasks, ColorScheme cs) {
-    final scoped = tasks
-        .where((t) => t.quadrant == _selectedQuadrant && !t.isCompleted)
-        .toList();
-    final color = _quadrantColor(_selectedQuadrant);
-
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
-      child: BackdropFilter(
-        filter: _blurFilter(),
-        child: Container(
-          decoration: _glassBox(cs, radius: 16),
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 9,
-                    height: 9,
-                    decoration:
-                        BoxDecoration(color: color, shape: BoxShape.circle),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    _quadrantName(_selectedQuadrant),
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: _surfaceInk(cs, dark: 0.92, light: 0.92),
-                      letterSpacing: -0.2,
-                    ),
-                  ),
-                  const Spacer(),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: _surfaceInk(cs, dark: 0.06, light: 0.10),
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(
-                        color: _surfaceInk(cs, dark: 0.08, light: 0.16),
-                        width: 0.5,
-                      ),
-                    ),
-                    child: Text(
-                      '${scoped.length} items',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: _surfaceInk(cs, dark: 0.45, light: 0.68),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Expanded(
-                child: scoped.isEmpty
-                    ? Center(
-                        child: Text(
-                          'Nothing here yet.',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: _surfaceInk(cs, dark: 0.35, light: 0.58),
-                          ),
-                        ),
-                      )
-                    : ListView.separated(
-                        controller: _taskListController,
-                        itemCount: scoped.length,
-                        separatorBuilder: (_, __) =>
-                            const SizedBox(height: 5),
-                        itemBuilder: (ctx, i) => _TaskRow(
-                          task: scoped[i],
-                          ref: ref,
-                          selected: scoped[i].id == _selectedTaskId,
-                          onOpenTask: () => _openTask(scoped[i]),
-                          onMoveToQuadrant: (q) {
-                            ref
-                                .read(taskProvider.notifier)
-                                .moveTaskToQuadrant(scoped[i].id, q);
-                          },
-                          key: _taskRowKey(scoped[i].id),
-                        ),
-                      ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildInsights(
-    List<Task> tasks,
+  Widget _summaryBadge(
     ColorScheme cs,
-    int doneCnt,
-    int overdueCnt,
-    double score,
-    List<Task> upcoming,
-    List<Task> recentCompleted,
+    String label,
+    String value,
+    Color valueColor,
   ) {
-    return Column(
+    return Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Row(
-          children: [
-            _StatChip(
-              label: 'Done',
-              value: '$doneCnt',
-              valueColor: _q2,
-              colorScheme: cs,
-            ),
-            const SizedBox(width: 6),
-            _StatChip(
-              label: 'Open',
-              value: '${tasks.where((t) => !t.isCompleted).length}',
-              valueColor: cs.primary,
-              colorScheme: cs,
-            ),
-            const SizedBox(width: 6),
-            _StatChip(
-              label: 'Late',
-              value: '$overdueCnt',
-              valueColor: _q1,
-              colorScheme: cs,
-            ),
-          ],
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 13,
+            color: _surfaceInk(cs, dark: 0.48, light: 0.60),
+          ),
         ),
-        const SizedBox(height: 8),
-        Expanded(
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(16),
-            child: BackdropFilter(
-              filter: _blurFilter(),
-              child: Container(
-                decoration: _glassBox(cs, radius: 16),
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(Icons.insights_rounded,
-                            size: 13, color: cs.primary),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Insights',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: _surfaceInk(cs, dark: 0.92, light: 0.92),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    if (overdueCnt > 0)
-                      Container(
-                        margin: const EdgeInsets.only(bottom: 10),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: _q1.withValues(alpha: 0.07),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: _q1.withValues(alpha: 0.22),
-                            width: 0.5,
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(Icons.warning_amber_rounded,
-                                size: 13, color: _q1),
-                            const SizedBox(width: 7),
-                            Expanded(
-                              child: Text(
-                                '$overdueCnt task${overdueCnt > 1 ? 's' : ''} overdue',
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w500,
-                                  color: _q1,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    Text(
-                      'Next up',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        color: _surfaceInk(cs, dark: 0.45, light: 0.68),
-                        letterSpacing: 0.05,
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: _surfaceInk(cs, dark: 0.05, light: 0.08),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: _surfaceInk(cs, dark: 0.08, light: 0.16),
-                          width: 0.5,
-                        ),
-                      ),
-                      child: upcoming.isEmpty
-                          ? Text(
-                              'No upcoming tasks.',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: _surfaceInk(cs, dark: 0.35, light: 0.58),
-                              ),
-                            )
-                          : Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  upcoming.first.title,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: _surfaceInk(cs, dark: 0.92, light: 0.92),
-                                  ),
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                if (upcoming.first.dueDate != null)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 3),
-                                    child: Text(
-                                      _formatDueDate(upcoming.first.dueDate!),
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: upcoming.first.dueDate!
-                                                .isBefore(DateTime.now())
-                                            ? _q1
-                                            : _surfaceInk(cs, dark: 0.45, light: 0.68),
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'Recently completed',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        color: _surfaceInk(cs, dark: 0.45, light: 0.68),
-                        letterSpacing: 0.05,
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: _surfaceInk(cs, dark: 0.05, light: 0.08),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: _surfaceInk(cs, dark: 0.08, light: 0.16),
-                          width: 0.5,
-                        ),
-                      ),
-                      child: recentCompleted.isEmpty
-                          ? Text(
-                              'No tasks completed in last 24h.',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: _surfaceInk(cs, dark: 0.35, light: 0.58),
-                              ),
-                            )
-                          : Column(
-                              children: recentCompleted.take(3).map((task) {
-                                return Padding(
-                                  padding: const EdgeInsets.only(bottom: 6),
-                                  child: Row(
-                                    children: [
-                                      const Icon(
-                                        Icons.check_circle_rounded,
-                                        size: 12,
-                                        color: _q2,
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Expanded(
-                                        child: Text(
-                                          task.title,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w500,
-                                            color: _surfaceInk(
-                                              cs,
-                                              dark: 0.90,
-                                              light: 0.90,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Text(
-                                        _timeAgo(task.updatedAt),
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          color: _surfaceInk(
-                                            cs,
-                                            dark: 0.45,
-                                            light: 0.68,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                );
-                              }).toList(),
-                            ),
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Productivity',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w600,
-                            color: _surfaceInk(cs, dark: 0.45, light: 0.68),
-                            letterSpacing: 0.05,
-                          ),
-                        ),
-                        Text(
-                          '${score.toStringAsFixed(0)}%',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: _q2,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 5),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(999),
-                      child: LinearProgressIndicator(
-                        value: score / 100,
-                        minHeight: 4,
-                        backgroundColor: _surfaceInk(cs, dark: 0.08, light: 0.16),
-                        valueColor: const AlwaysStoppedAnimation<Color>(_q2),
-                      ),
-                    ),
-                    const Spacer(),
-                    Divider(
-                      color: _surfaceInk(cs, dark: 0.08, light: 0.16),
-                      thickness: 0.5,
-                      height: 16,
-                    ),
-                    _PillButton(
-                      label: _isFocusMode ? 'Exit Focus' : 'Enter Focus Mode',
-                      icon: Icons.center_focus_strong_rounded,
-                      filled: _isFocusMode,
-                      color: cs.primary,
-                      onTap: _toggleFocusMode,
-                    ),
-                  ],
-                ),
-              ),
-            ),
+        const SizedBox(width: 6),
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: valueColor,
           ),
         ),
       ],
     );
   }
 
-  Widget _buildFocusView(List<Task> tasks, ColorScheme cs) {
-    final q      = _selectedQuadrant;
-    final color  = _quadrantColor(q);
-    final scoped =
-        tasks.where((t) => t.quadrant == q && !t.isCompleted).toList();
+  Widget _buildNormalView(
+    List<Task> filteredTasks,
+    ColorScheme cs,
+    Map<Quadrant, String> quadrantNames,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.all(10),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth < 760) {
+            return SingleChildScrollView(
+              child: Column(
+                children: [
+                  for (final q in Quadrant.values) ...[
+                    SizedBox(
+                      height: 320,
+                      child: _buildQuadrantPane(
+                        q,
+                        filteredTasks,
+                        cs,
+                        quadrantNames,
+                      ),
+                    ),
+                    if (q != Quadrant.notUrgentNotImportant)
+                      const SizedBox(height: 10),
+                  ],
+                ],
+              ),
+            );
+          }
+
+          return Column(
+            children: [
+              Expanded(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: _buildQuadrantPane(
+                        Quadrant.urgentImportant,
+                        filteredTasks,
+                        cs,
+                        quadrantNames,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _buildQuadrantPane(
+                        Quadrant.notUrgentImportant,
+                        filteredTasks,
+                        cs,
+                        quadrantNames,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              Expanded(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: _buildQuadrantPane(
+                        Quadrant.urgentNotImportant,
+                        filteredTasks,
+                        cs,
+                        quadrantNames,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _buildQuadrantPane(
+                        Quadrant.notUrgentNotImportant,
+                        filteredTasks,
+                        cs,
+                        quadrantNames,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildQuadrantPane(
+    Quadrant quadrant,
+    List<Task> filteredTasks,
+    ColorScheme cs,
+    Map<Quadrant, String> quadrantNames,
+  ) {
+    final qColor = quadrant.color;
+    final quadrantName = quadrantNames[quadrant] ?? quadrant.title;
+    final scoped = _tasksInQuadrant(filteredTasks, quadrant);
+    final now = DateTime.now();
+    final pendingInQuad = scoped.where((t) => !t.isCompleted).length;
+    final overdueInQuad = scoped
+        .where(
+          (t) => !t.isCompleted && t.dueDate != null && t.dueDate!.isBefore(now),
+        )
+        .length;
+    final showCompleted = ref.watch(showCompletedTasksProvider).value ?? false;
+    final displayCount = showCompleted ? scoped.length : pendingInQuad;
+    final isSelectedPane = _selectedQuadrant == quadrant;
+
+    return DragTarget<Task>(
+      onWillAcceptWithDetails: (details) => details.data.quadrant != quadrant,
+      onAcceptWithDetails: (details) =>
+          _moveTaskToQuadrant(details.data, quadrant),
+      builder: (context, candidateData, rejectedData) {
+        final dropActive = candidateData.isNotEmpty;
+
+        return MouseRegion(
+          onEnter: (_) => setState(() => _hoveredQuadrant = quadrant),
+          onExit: (_) {
+            if (_hoveredQuadrant == quadrant) {
+              setState(() => _hoveredQuadrant = null);
+            }
+          },
+          child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTap: () {
+            if (_selectedQuadrant != quadrant) {
+              _selectQuadrant(quadrant);
+            }
+          },
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(14),
+            child: BackdropFilter(
+              filter: _blurFilter(),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 140),
+                decoration: _glassBox(
+                  cs,
+                  radius: 14,
+                  borderColor: dropActive
+                      ? qColor
+                      : isSelectedPane
+                          ? qColor.withValues(alpha: 0.45)
+                          : null,
+                  borderWidth: dropActive
+                      ? 1.6
+                      : isSelectedPane
+                          ? 1.0
+                          : 0.6,
+                ),
+                child: Stack(
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Container(height: 3, color: qColor),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 9, 8, 6),
+                          child: Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: qColor.withValues(alpha: 0.16),
+                                  borderRadius: BorderRadius.circular(5),
+                                  border: Border.all(
+                                    color: qColor.withValues(alpha: 0.35),
+                                    width: 0.5,
+                                  ),
+                                ),
+                                child: Text(
+                                  quadrant.shortTag,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    color: qColor,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Row(
+                                  children: [
+                                    Flexible(
+                                      child: MouseRegion(
+                                        cursor: SystemMouseCursors.click,
+                                        child: GestureDetector(
+                                          onDoubleTap: () => _renameQuadrant(
+                                            quadrant,
+                                            quadrantName,
+                                          ),
+                                          child: Text(
+                                            quadrantName,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w700,
+                                              color: cs.onSurface,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 7),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: _surfaceInk(
+                                          cs,
+                                          dark: 0.06,
+                                          light: 0.06,
+                                        ),
+                                        borderRadius:
+                                            BorderRadius.circular(999),
+                                      ),
+                                      child: Text(
+                                        quadrant.actionHint,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: _surfaceInk(
+                                            cs,
+                                            dark: 0.55,
+                                            light: 0.62,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    AnimatedOpacity(
+                                      duration:
+                                          const Duration(milliseconds: 120),
+                                      opacity: _hoveredQuadrant == quadrant
+                                          ? 1.0
+                                          : 0.0,
+                                      child: IgnorePointer(
+                                        ignoring: _hoveredQuadrant != quadrant,
+                                        child: Tooltip(
+                                          message: '重命名象限',
+                                          child: InkWell(
+                                            onTap: () => _renameQuadrant(
+                                              quadrant,
+                                              quadrantName,
+                                            ),
+                                            borderRadius:
+                                                BorderRadius.circular(6),
+                                            child: Padding(
+                                              padding: const EdgeInsets.all(4),
+                                              child: Icon(
+                                                Icons.edit_outlined,
+                                                size: 15,
+                                                color: _surfaceInk(
+                                                  cs,
+                                                  dark: 0.42,
+                                                  light: 0.50,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              if (overdueInQuad > 0) ...[
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: _q1.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: _q1.withValues(alpha: 0.35),
+                                      width: 0.5,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    '$overdueInQuad 逾期',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: _q1,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 5),
+                              ],
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: _surfaceInk(
+                                    cs,
+                                    dark: 0.06,
+                                    light: 0.06,
+                                  ),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  '$displayCount 项',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: _surfaceInk(
+                                      cs,
+                                      dark: 0.55,
+                                      light: 0.65,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 2),
+                              Tooltip(
+                                message: '专注此象限',
+                                child: IconButton(
+                                  onPressed: () {
+                                    setState(() {
+                                      _selectedQuadrant = quadrant;
+                                      _isFocusMode = true;
+                                    });
+                                    _syncSelectedTask();
+                                  },
+                                  icon: Icon(
+                                    Icons.center_focus_strong_outlined,
+                                    size: 18,
+                                    color: _surfaceInk(
+                                      cs,
+                                      dark: 0.55,
+                                      light: 0.65,
+                                    ),
+                                  ),
+                                  padding: const EdgeInsets.all(4),
+                                  constraints: const BoxConstraints(
+                                    minWidth: 30,
+                                    minHeight: 30,
+                                  ),
+                                ),
+                              ),
+                              Tooltip(
+                                message: '添加任务到此象限',
+                                child: IconButton(
+                                  onPressed: () => _navigateToAddTask(
+                                    context,
+                                    initialQuadrant: quadrant,
+                                  ),
+                                  icon: Icon(
+                                    Icons.add_rounded,
+                                    size: 20,
+                                    color: qColor,
+                                  ),
+                                  padding: const EdgeInsets.all(4),
+                                  constraints: const BoxConstraints(
+                                    minWidth: 30,
+                                    minHeight: 30,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Divider(
+                          height: 1,
+                          thickness: 0.5,
+                          color: _surfaceInk(cs, dark: 0.07, light: 0.09),
+                        ),
+                        Expanded(
+                          child: scoped.isEmpty
+                              ? Center(
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                    ),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          '暂无任务',
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w500,
+                                            color: _surfaceInk(
+                                              cs,
+                                              dark: 0.35,
+                                              light: 0.42,
+                                            ),
+                                          ),
+                                        ),
+                                        if (isSelectedPane) ...[
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            '支持直接输入「明天 18:00 任务名」自动识别日期',
+                                            textAlign: TextAlign.center,
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              color: _surfaceInk(
+                                                cs,
+                                                dark: 0.28,
+                                                light: 0.36,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                )
+                              : ListView.separated(
+                                  controller:
+                                      _quadrantScrollControllers[quadrant],
+                                  padding: const EdgeInsets.fromLTRB(
+                                    10,
+                                    8,
+                                    10,
+                                    8,
+                                  ),
+                                  itemCount: scoped.length,
+                                  separatorBuilder: (_, __) =>
+                                      const SizedBox(height: 6),
+                                  itemBuilder: (ctx, i) {
+                                    final task = scoped[i];
+                                    return _DesktopTaskCard(
+                                      key: _taskRowKey(task.id),
+                                      task: task,
+                                      quadrantLabel: quadrantName,
+                                      quadrantNames: quadrantNames,
+                                      selected: task.id == _selectedTaskId,
+                                      onSelect: () {
+                                        setState(() {
+                                          _selectedQuadrant = quadrant;
+                                          _selectedTaskId = task.id;
+                                        });
+                                        _homeFocusNode.requestFocus();
+                                      },
+                                      onOpen: () => _openTask(task),
+                                      onToggleComplete: () =>
+                                          _toggleTaskCompletion(task),
+                                      onDelete: () =>
+                                          _deleteTaskWithUndo(task),
+                                      onMoveToQuadrant: (targetQ) =>
+                                          _moveTaskToQuadrant(task, targetQ),
+                                    );
+                                  },
+                                ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.fromLTRB(10, 6, 8, 8),
+                          decoration: BoxDecoration(
+                            border: Border(
+                              top: BorderSide(
+                                color: _surfaceInk(
+                                  cs,
+                                  dark: 0.06,
+                                  light: 0.08,
+                                ),
+                                width: 0.5,
+                              ),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.add_rounded,
+                                size: 17,
+                                color: qColor.withValues(alpha: 0.8),
+                              ),
+                              const SizedBox(width: 7),
+                              Expanded(
+                                child: TextField(
+                                  controller: _quickAddControllers[quadrant],
+                                  focusNode: _quickAddFocusNodes[quadrant],
+                                  textInputAction: TextInputAction.done,
+                                  onSubmitted: (_) => _submitQuickAdd(quadrant),
+                                  onChanged: (_) => setState(() {}),
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    color: cs.onSurface,
+                                  ),
+                                  decoration: InputDecoration(
+                                    isDense: true,
+                                    contentPadding: const EdgeInsets.symmetric(
+                                      vertical: 7,
+                                    ),
+                                    border: InputBorder.none,
+                                    hintText: '快速添加到「$quadrantName」，支持「明天 18:00 …」',
+                                    hintStyle: TextStyle(
+                                      fontSize: 13.5,
+                                      color: _surfaceInk(
+                                        cs,
+                                        dark: 0.35,
+                                        light: 0.45,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              Builder(
+                                builder: (context) {
+                                  final preview = QuickTaskParser.parse(
+                                    _quickAddControllers[quadrant]!.text,
+                                  ).datePreview;
+                                  if (preview == null) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  return Container(
+                                    margin: const EdgeInsets.only(right: 6),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: qColor.withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      preview,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: qColor,
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                              Tooltip(
+                                message: '快速创建',
+                                child: InkWell(
+                                  onTap: () => _submitQuickAdd(quadrant),
+                                  borderRadius: BorderRadius.circular(6),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(4),
+                                    child: Icon(
+                                      Icons.keyboard_return_rounded,
+                                      size: 16,
+                                      color: _surfaceInk(
+                                        cs,
+                                        dark: 0.45,
+                                        light: 0.55,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (dropActive)
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: qColor.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Center(
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: cs.surface.withValues(alpha: 0.94),
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                    color: qColor.withValues(alpha: 0.65),
+                                    width: 1,
+                                  ),
+                                ),
+                                child: Text(
+                                  '松开移动到「$quadrantName」',
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: qColor,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        );
+      },
+    );
+  }
+
+  Widget _buildFocusView(
+    List<Task> tasks,
+    ColorScheme cs,
+    Map<Quadrant, String> quadrantNames,
+  ) {
+    final q = _selectedQuadrant;
+    final color = q.color;
+    final qName = quadrantNames[q] ?? q.title;
+    final scoped = _tasksInQuadrant(tasks, q);
+    final pendingCount = scoped.where((t) => !t.isCompleted).length;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 760),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(18),
             child: BackdropFilter(
               filter: _blurFilter(),
               child: Container(
-                decoration: _glassBox(cs, radius: 20),
+                decoration: _glassBox(cs, radius: 18),
                 padding: const EdgeInsets.all(20),
                 child: Column(
                   children: [
@@ -2491,25 +3126,40 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
                         ),
                         const SizedBox(width: 8),
                         Text(
-                          _quadrantName(q),
+                          '${q.shortTag} · $qName',
                           style: TextStyle(
-                            fontSize: 15,
+                            fontSize: 18,
                             fontWeight: FontWeight.w700,
-                            color: _surfaceInk(cs, dark: 0.92, light: 0.92),
-                            letterSpacing: -0.2,
+                            color: cs.onSurface,
                           ),
                         ),
                         const Spacer(),
                         Text(
-                          '${scoped.length} remaining',
+                          '剩余 $pendingCount 项',
                           style: TextStyle(
-                            fontSize: 11,
-                            color: _surfaceInk(cs, dark: 0.45, light: 0.68),
+                            fontSize: 13.5,
+                            color: _surfaceInk(cs, dark: 0.50, light: 0.65),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        _PillButton(
+                          label: '新建任务',
+                          icon: Icons.add_rounded,
+                          filled: true,
+                          color: color,
+                          onTap: () => _navigateToAddTask(
+                            context,
+                            initialQuadrant: q,
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 14),
+                    FocusPomodoroBar(
+                      accent: color,
+                      activeTaskTitle: _selectedTask(scoped)?.title,
+                    ),
+                    const SizedBox(height: 14),
                     Expanded(
                       child: scoped.isEmpty
                           ? Center(
@@ -2519,16 +3169,15 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
                                   Icon(
                                     Icons.celebration_rounded,
                                     size: 48,
-                                    color: color.withValues(alpha: 0.3),
+                                    color: color.withValues(alpha: 0.45),
                                   ),
                                   const SizedBox(height: 12),
                                   Text(
-                                    'All clear! 🎉',
+                                    '全部完成！🎉',
                                     style: TextStyle(
-                                      fontSize: 18,
+                                      fontSize: 20,
                                       fontWeight: FontWeight.w700,
-                                      color: Colors.white
-                                          .withValues(alpha: 0.92),
+                                      color: cs.onSurface,
                                     ),
                                   ),
                                 ],
@@ -2538,19 +3187,27 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
                               controller: _focusTaskListController,
                               itemCount: scoped.length,
                               separatorBuilder: (_, __) =>
-                                  const SizedBox(height: 5),
-                              itemBuilder: (ctx, i) => _TaskRow(
-                                task: scoped[i],
-                                ref: ref,
-                                selected: scoped[i].id == _selectedTaskId,
-                                onOpenTask: () => _openTask(scoped[i]),
-                                onMoveToQuadrant: (q) {
-                                  ref
-                                      .read(taskProvider.notifier)
-                                      .moveTaskToQuadrant(scoped[i].id, q);
-                                },
-                                key: _taskRowKey(scoped[i].id),
-                              ),
+                                  const SizedBox(height: 6),
+                              itemBuilder: (ctx, i) {
+                                final task = scoped[i];
+                                return _DesktopTaskCard(
+                                  key: _taskRowKey(task.id),
+                                  task: task,
+                                  quadrantLabel: qName,
+                                  quadrantNames: quadrantNames,
+                                  selected: task.id == _selectedTaskId,
+                                  onSelect: () {
+                                    setState(() => _selectedTaskId = task.id);
+                                    _homeFocusNode.requestFocus();
+                                  },
+                                  onOpen: () => _openTask(task),
+                                  onToggleComplete: () =>
+                                      _toggleTaskCompletion(task),
+                                  onDelete: () => _deleteTaskWithUndo(task),
+                                  onMoveToQuadrant: (targetQ) =>
+                                      _moveTaskToQuadrant(task, targetQ),
+                                );
+                              },
                             ),
                     ),
                   ],
@@ -2563,9 +3220,11 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
     );
   }
 
-  void _showSnackbar(BuildContext ctx, Task task) {
-    final bottomPadding = Platform.isWindows ? 48.0 : 0.0;
-    ScaffoldMessenger.of(ctx).showSnackBar(
+  void _showCompletionSnackbar(BuildContext ctx, Task task) {
+    final bottomPadding = !kIsWeb && Platform.isWindows ? 40.0 : 0.0;
+    final messenger = ScaffoldMessenger.of(ctx);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
       SnackBar(
         content: Row(
           children: [
@@ -2573,11 +3232,14 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
               width: 22,
               height: 22,
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.15),
+                color: Colors.white.withValues(alpha: 0.18),
                 shape: BoxShape.circle,
               ),
-              child: const Icon(Icons.check_rounded,
-                  size: 13, color: Colors.white),
+              child: const Icon(
+                Icons.check_rounded,
+                size: 13,
+                color: Colors.white,
+              ),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -2586,9 +3248,9 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const Text(
-                    'Completed!',
+                    '已完成！',
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 14,
                       fontWeight: FontWeight.w600,
                       color: Colors.white,
                     ),
@@ -2596,8 +3258,8 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
                   Text(
                     task.title,
                     style: TextStyle(
-                      fontSize: 11,
-                      color: Colors.white.withValues(alpha: 0.85),
+                      fontSize: 13,
+                      color: Colors.white.withValues(alpha: 0.88),
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -2615,12 +3277,10 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
         ),
         duration: const Duration(seconds: 4),
         action: SnackBarAction(
-          label: 'UNDO',
+          label: '撤销',
           textColor: Colors.white,
           onPressed: () {
-            ref.read(taskProvider.notifier).updateTask(
-              task.copyWith(isCompleted: false),
-            );
+            ref.read(taskProvider.notifier).setTaskCompletion(task.id, false);
           },
         ),
       ),

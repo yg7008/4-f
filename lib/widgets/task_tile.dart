@@ -11,6 +11,7 @@ import '../models/task_models.dart';
 import '../providers/task_provider.dart';
 import '../screens/desktop_task_edit_screen.dart';
 import '../screens/task_edit_screen.dart';
+import 'task_image_attachments.dart';
 
 class TaskTile extends ConsumerStatefulWidget {
   final Task task;
@@ -71,7 +72,7 @@ class _TaskTileState extends ConsumerState<TaskTile> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         duration: const Duration(seconds: 4),
         action: SnackBarAction(
-          label: 'UNDO',
+          label: '撤销',
           textColor: Colors.white,
           onPressed: () {
             ref.read(taskProvider.notifier).restoreTask(task);
@@ -94,20 +95,20 @@ class _TaskTileState extends ConsumerState<TaskTile> {
     if (action == 'completed') {
       switch (widget.task.quadrant) {
         case Quadrant.urgentImportant:
-          message = '✅ Urgent & important task done!';
+          message = '✅ 重要且紧急任务已完成！';
           break;
         case Quadrant.notUrgentImportant:
-          message = '🎯 Important task scheduled!';
+          message = '🎯 重要任务已推进！';
           break;
         case Quadrant.urgentNotImportant:
-          message = '🤝 Delegated an urgent task!';
+          message = '🤝 紧急任务已处理！';
           break;
         case Quadrant.notUrgentNotImportant:
-          message = '🗑️ Eliminated a distraction!';
+          message = '🗑️ 杂项任务已清理！';
           break;
       }
     } else {
-      message = 'Task deleted';
+      message = '任务已删除';
     }
 
     ScaffoldMessenger.of(context).showSnackBar(
@@ -208,7 +209,7 @@ class _TaskTileState extends ConsumerState<TaskTile> {
                           .read(taskProvider.notifier)
                           .toggleTaskCompletion(widget.task.id);
                       HapticFeedback.lightImpact();
-                      _showSnackbar('Task completed');
+                      _showSnackbar('completed');
                     },
                     child: Container(
                       width: 20,
@@ -284,6 +285,19 @@ class _TaskTileState extends ConsumerState<TaskTile> {
                   ),
                 ),
               ],
+              if (widget.task.imagePaths.isNotEmpty ||
+                  widget.task.attachmentPaths.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Padding(
+                  padding: const EdgeInsets.only(left: 32),
+                  child: TaskImagePreviewStrip(
+                    imagePaths: widget.task.imagePaths,
+                    attachmentPaths: widget.task.attachmentPaths,
+                    thumbSize: 40,
+                    maxVisible: 3,
+                  ),
+                ),
+              ],
               if (widget.task.dueDate != null) ...[
                 const SizedBox(height: 8),
                 Padding(
@@ -314,8 +328,8 @@ class _TaskTileState extends ConsumerState<TaskTile> {
 
     final hasTime = dueDate.hour != 0 || dueDate.minute != 0;
     String dateText = hasTime
-        ? '${DateFormat('MMM d').format(dueDate)} at ${DateFormat('h:mm a').format(dueDate)}'
-        : DateFormat('MMM d').format(dueDate);
+        ? '${DateFormat('M月d日').format(dueDate)} ${DateFormat('HH:mm').format(dueDate)}'
+        : DateFormat('M月d日').format(dueDate);
 
     Color chipColor, textColor;
     IconData icon;
@@ -353,7 +367,7 @@ class _TaskTileState extends ConsumerState<TaskTile> {
           const SizedBox(width: 4),
           Expanded(
             child: Text(
-              isDueSoon ? '$dateText • Due soon' : dateText,
+              isDueSoon ? '$dateText · 即将到期' : dateText,
               style: theme.textTheme.labelSmall?.copyWith(
                 color: textColor,
                 fontWeight: FontWeight.w500,

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:focus/services/hive_service.dart';
 import 'package:focus/services/app_badge_service.dart';
@@ -31,11 +32,12 @@ void main() async {
     await windowManager.ensureInitialized();
 
     const windowOptions = WindowOptions(
-      size: Size(1200, 800),
+      size: Size(1240, 780),
       center: true,
       backgroundColor: Colors.transparent,
       skipTaskbar: false,
       titleBarStyle: TitleBarStyle.hidden,
+      title: '四象限 · Focus',
     );
 
     windowManager.waitUntilReadyToShow(windowOptions, () async {
@@ -65,10 +67,11 @@ void main() async {
   // Get the saved theme preference from Hive.
   final savedTheme = await hiveService.getThemePreference();
 
-  const minSize = Size(1068, 873);
+  const minSize = Size(960, 660);
+  const initialSize = Size(1240, 780);
 
   if (!kIsWeb && Platform.isWindows) {
-    await DesktopWindow.setWindowSize(minSize);
+    await DesktopWindow.setWindowSize(initialSize);
     await DesktopWindow.setMinWindowSize(minSize);
   }
 
@@ -228,6 +231,35 @@ class _FocusAppState extends ConsumerState<FocusApp> {
   Widget build(BuildContext context) {
     final themeMode = ref.watch(themeProvider);
 
+    final String? fontFamily =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.windows
+            ? 'Microsoft YaHei UI'
+            : null;
+
+    final ThemeData lightTheme = ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.light,
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: const Color(0xFF6750A4),
+        brightness: Brightness.light,
+        surface: const Color(0xFFFFFFFF),
+      ),
+      scaffoldBackgroundColor: const Color(0xFFF3F4F8),
+      fontFamily: fontFamily,
+    );
+
+    final ThemeData darkTheme = ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.dark,
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: const Color(0xFFB69DF8),
+        brightness: Brightness.dark,
+        surface: const Color(0xFF1B1822),
+      ),
+      scaffoldBackgroundColor: appBackgroundColor,
+      fontFamily: fontFamily,
+    );
+
     final ThemeData amoledTheme = ThemeData.dark(useMaterial3: true).copyWith(
       scaffoldBackgroundColor: Colors.black,
       canvasColor: Colors.black,
@@ -252,7 +284,11 @@ class _FocusAppState extends ConsumerState<FocusApp> {
       ),
       textTheme: ThemeData.dark()
           .textTheme
-          .apply(bodyColor: Colors.white, displayColor: Colors.white),
+          .apply(
+            bodyColor: Colors.white,
+            displayColor: Colors.white,
+            fontFamily: fontFamily,
+          ),
     );
 
     bool isDesktop = kIsWeb
@@ -265,30 +301,19 @@ class _FocusAppState extends ConsumerState<FocusApp> {
 
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'Focus',
-      theme: ThemeData(
-        useMaterial3: true,
-        scaffoldBackgroundColor: appBackgroundColor,
-        appBarTheme: const AppBarTheme(backgroundColor: appBackgroundColor),
-        textTheme: ThemeData(useMaterial3: true).textTheme.apply(
-          bodyColor: Colors.white,
-          displayColor: Colors.white,
-        ),
-      ),
-      darkTheme: themeMode == AppTheme.amoled
-          ? amoledTheme
-          : ThemeData(
-              useMaterial3: true,
-              brightness: Brightness.dark,
-              scaffoldBackgroundColor: appBackgroundColor,
-              appBarTheme: const AppBarTheme(
-                backgroundColor: appBackgroundColor,
-              ),
-
-              textTheme: ThemeData.dark(useMaterial3: true)
-                  .textTheme
-                  .apply(bodyColor: Colors.white, displayColor: Colors.white),
-            ),
+      title: '四象限 · Focus',
+      locale: const Locale('zh', 'CN'),
+      supportedLocales: const [
+        Locale('zh', 'CN'),
+        Locale('en', 'US'),
+      ],
+      localizationsDelegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      theme: lightTheme,
+      darkTheme: themeMode == AppTheme.amoled ? amoledTheme : darkTheme,
       themeMode: themeMode == AppTheme.light ? ThemeMode.light : ThemeMode.dark,
       home: isDesktop ? const DesktopHomeScreen() : const SplashRouterScreen(),
     );

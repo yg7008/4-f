@@ -71,12 +71,12 @@ class NotificationService {
         requestSoundPermission: true,
       );
       const linuxSettings = LinuxInitializationSettings(
-        defaultActionName: 'Open notification',
+        defaultActionName: '打开通知',
       );
       final windowsIconPath =
           '${File(Platform.resolvedExecutable).parent.path}\\data\\flutter_assets\\assets\\images\\tray_icon.ico';
       final windowsSettings = WindowsInitializationSettings(
-        appName: 'Focus',
+        appName: '四象限 · Focus',
         appUserModelId: 'com.appaxaap.focus',
         guid: '1f0ea55f-2695-4f68-9f5f-0b8d3e20b913',
         iconPath: windowsIconPath,
@@ -140,8 +140,8 @@ class NotificationService {
 
     const channel = AndroidNotificationChannel(
       'task_reminders',
-      'Task Reminders',
-      description: 'Notifications for upcoming tasks',
+      '任务提醒',
+      description: '即将到期的任务提醒',
       importance: Importance.max,
     );
 
@@ -212,7 +212,7 @@ class NotificationService {
 
     const androidDetails = AndroidNotificationDetails(
       'task_reminders',
-      'Task Reminders',
+      '任务提醒',
       importance: Importance.max,
       priority: Priority.high,
     );
@@ -220,17 +220,9 @@ class NotificationService {
     const iosDetails = DarwinNotificationDetails();
     const linuxDetails = LinuxNotificationDetails();
     final taskPayload = payload ?? '';
-    final windowsDetails = WindowsNotificationDetails(
-      actions: [
-        WindowsAction(
-          content: 'Mark done',
-          arguments: 'mark_done::$taskPayload',
-        ),
-        WindowsAction(
-          content: 'Open task',
-          arguments: 'open_task::$taskPayload',
-        ),
-      ],
+    final windowsDetails = _buildWindowsDetails(
+      taskPayload: taskPayload,
+      urgent: true,
     );
 
     await _notificationsPlugin.zonedSchedule(
@@ -254,35 +246,71 @@ class NotificationService {
     }
   }
 
+  WindowsNotificationDetails _buildWindowsDetails({
+    required String taskPayload,
+    String? subtitle,
+    bool urgent = true,
+    bool includeTaskActions = true,
+  }) {
+    final actions = includeTaskActions && taskPayload.isNotEmpty
+        ? <WindowsAction>[
+            WindowsAction(
+              content: '标记完成',
+              arguments: 'mark_done::$taskPayload',
+              buttonStyle: WindowsButtonStyle.success,
+            ),
+            WindowsAction(
+              content: '推迟15分钟',
+              arguments: 'snooze_15::$taskPayload',
+            ),
+            WindowsAction(
+              content: '打开任务',
+              arguments: 'open_task::$taskPayload',
+            ),
+          ]
+        : <WindowsAction>[
+            WindowsAction(
+              content: '立即查看',
+              arguments: 'open_overdue::$taskPayload',
+            ),
+          ];
+
+    return WindowsNotificationDetails(
+      subtitle: subtitle,
+      duration: WindowsNotificationDuration.long,
+      audio: WindowsNotificationAudio.preset(
+        sound: WindowsNotificationSound.reminder,
+      ),
+      actions: actions,
+    );
+  }
+
   Future<void> showNow({
     required int id,
     required String title,
     required String body,
     String? payload,
+    String? subtitle,
+    bool urgent = true,
+    bool includeTaskActions = true,
   }) async {
     if (!isSupported) return;
     await onReady;
 
     const androidDetails = AndroidNotificationDetails(
       'task_reminders',
-      'Task Reminders',
+      '任务提醒',
       importance: Importance.max,
       priority: Priority.high,
     );
     const iosDetails = DarwinNotificationDetails();
     const linuxDetails = LinuxNotificationDetails();
     final taskPayload = payload ?? '';
-    final windowsDetails = WindowsNotificationDetails(
-      actions: [
-        WindowsAction(
-          content: 'Mark done',
-          arguments: 'mark_done::$taskPayload',
-        ),
-        WindowsAction(
-          content: 'Open task',
-          arguments: 'open_task::$taskPayload',
-        ),
-      ],
+    final windowsDetails = _buildWindowsDetails(
+      taskPayload: taskPayload,
+      subtitle: subtitle,
+      urgent: urgent,
+      includeTaskActions: includeTaskActions,
     );
 
     await _notificationsPlugin.show(

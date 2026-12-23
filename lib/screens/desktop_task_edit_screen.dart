@@ -1,5 +1,6 @@
 import 'dart:io';
 import '../providers/quadrant_names_provider.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,8 +10,11 @@ import 'package:uuid/uuid.dart';
 import '../models/quadrant_enum.dart';
 import '../models/task_models.dart';
 import '../providers/task_provider.dart';
+import '../services/task_attachment_service.dart';
+import '../services/task_image_service.dart';
 import '../widgets/app_dialog.dart';
 import '../widgets/draggle_area.dart';
+import '../widgets/task_image_attachments.dart';
 
 class SaveTaskIntent extends Intent {
   const SaveTaskIntent();
@@ -65,6 +69,9 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
   late Quadrant? selectedQuadrant;
   late DateTime? selectedDate;
   late TimeOfDay? selectedTime;
+  late List<String> _imagePaths;
+  late List<String> _attachmentPaths;
+  bool _pastingImage = false;
 
   String? _titleError;
   String? _quadrantError;
@@ -113,6 +120,10 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
     selectedTime = widget.task?.dueDate != null
         ? TimeOfDay.fromDateTime(widget.task!.dueDate!)
         : null;
+    _imagePaths = List<String>.from(widget.task?.imagePaths ?? const []);
+    _attachmentPaths = List<String>.from(
+      widget.task?.attachmentPaths ?? const [],
+    );
 
     // Auto-suggest quadrant
     if (selectedQuadrant == null && selectedDate != null) {
@@ -145,32 +156,104 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
     Quadrant.urgentImportant: {
       'color': const Color(0xFFFF4757),
       'icon': Icons.local_fire_department_rounded,
-      'title': 'Do',
-      'subtitle': 'Critical',
-      'description': 'Urgent & Important',
+      'title': '重要且紧急',
+      'subtitle': '立即处理 · Q1',
+      'description': '重要且紧急',
     },
     Quadrant.notUrgentImportant: {
       'color': const Color(0xFF2ED573),
       'icon': Icons.calendar_today_rounded,
-      'title': 'Plan',
-      'subtitle': 'Important',
-      'description': 'Not Urgent & Important',
+      'title': '重要不紧急',
+      'subtitle': '计划安排 · Q2',
+      'description': '重要不紧急',
     },
     Quadrant.urgentNotImportant: {
       'color': const Color(0xFFFFA726),
       'icon': Icons.people_outline_rounded,
-      'title': 'Delegate',
-      'subtitle': 'Quick wins',
-      'description': 'Urgent & Not Important',
+      'title': '紧急不重要',
+      'subtitle': '委托/速办 · Q3',
+      'description': '紧急不重要',
     },
     Quadrant.notUrgentNotImportant: {
       'color': const Color(0xFF747D8C),
       'icon': Icons.remove_circle_outline_rounded,
-      'title': 'Delete',
-      'subtitle': 'Low priority',
-      'description': 'Not Urgent & Not Important',
+      'title': '不重要不紧急',
+      'subtitle': '暂缓/舍弃 · Q4',
+      'description': '不重要不紧急',
     },
   };
+
+  Future<void> _pickImages() async {
+    if (_pastingImage) return;
+    setState(() => _pastingImage = true);
+    try {
+      final added = await TaskImageService.instance.pickImages();
+      if (!mounted || added.isEmpty) return;
+      setState(() {
+        _imagePaths = [..._imagePaths, ...added];
+        _hasUnsavedChanges = true;
+      });
+    } finally {
+      if (mounted) setState(() => _pastingImage = false);
+    }
+  }
+
+  Future<void> _pickAttachments() async {
+    if (_pastingImage) return;
+    setState(() => _pastingImage = true);
+    try {
+      final res = await TaskAttachmentService.instance.pickVideosAndFiles();
+      if (!mounted || res.isEmpty) return;
+      setState(() {
+        if (res.imagePaths.isNotEmpty) {
+          _imagePaths = [..._imagePaths, ...res.imagePaths];
+        }
+        if (res.attachmentPaths.isNotEmpty) {
+          _attachmentPaths = [..._attachmentPaths, ...res.attachmentPaths];
+        }
+        _hasUnsavedChanges = true;
+      });
+    } finally {
+      if (mounted) setState(() => _pastingImage = false);
+    }
+  }
+
+  Future<void> _pasteImage({bool silentIfEmpty = false}) async {
+    if (_pastingImage) return;
+    setState(() => _pastingImage = true);
+    try {
+      final res = await TaskAttachmentService.instance.pasteFromClipboard();
+      if (!mounted) return;
+      if (!res.isEmpty) {
+        setState(() {
+          if (res.imagePaths.isNotEmpty) {
+            _imagePaths = [..._imagePaths, ...res.imagePaths];
+          }
+          if (res.attachmentPaths.isNotEmpty) {
+            _attachmentPaths = [..._attachmentPaths, ...res.attachmentPaths];
+          }
+          _hasUnsavedChanges = true;
+        });
+        HapticFeedback.lightImpact();
+      } else if (!silentIfEmpty) {
+        _showSnackbar(context, '剪贴板中没有检测到图片、视频或文件', isError: true);
+      }
+    } finally {
+      if (mounted) setState(() => _pastingImage = false);
+    }
+  }
+
+  Future<void> _tryPasteImageOnShortcut() async {
+    if (!TaskImageService.instance.supportsClipboardImagePaste ||
+        _pastingImage) {
+      return;
+    }
+    final textData = await Clipboard.getData(Clipboard.kTextPlain);
+    if (textData?.text != null && textData!.text!.isNotEmpty) {
+      return;
+    }
+    await _pasteImage(silentIfEmpty: true);
+  }
 
   void _validateAndSave() {
     if (_isSaving) return;
@@ -178,7 +261,7 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
     final title = titleController.text.trim();
     if (title.isEmpty) {
       setState(() {
-        _titleError = 'Task title is required';
+        _titleError = '请输入任务标题';
       });
       _titleFocusNode.requestFocus();
       return;
@@ -186,12 +269,47 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
 
     if (selectedQuadrant == null) {
       setState(() {
-        _quadrantError = 'Please select a priority';
+        _quadrantError = '请选择所属象限';
       });
       return;
     }
 
     _saveTask();
+  }
+
+  TimeOfDay _defaultTimeForDate(DateTime date) {
+    final now = DateTime.now();
+    final isToday =
+        date.year == now.year && date.month == now.month && date.day == now.day;
+    if (!isToday) {
+      return const TimeOfDay(hour: 9, minute: 0);
+    }
+    if (now.hour < 9) {
+      return const TimeOfDay(hour: 9, minute: 0);
+    }
+    if (now.hour < 23) {
+      return TimeOfDay(hour: now.hour + 1, minute: 0);
+    }
+    return const TimeOfDay(hour: 23, minute: 59);
+  }
+
+  bool _isPastDateTime(DateTime date, TimeOfDay time) {
+    final combined = DateTime(
+      date.year,
+      date.month,
+      date.day,
+      time.hour,
+      time.minute,
+    );
+    return !combined.isAfter(DateTime.now());
+  }
+
+  void _applySelectedDate(DateTime date) {
+    selectedDate = date;
+    if (selectedTime == null || _isPastDateTime(date, selectedTime!)) {
+      selectedTime = _defaultTimeForDate(date);
+    }
+    _hasUnsavedChanges = true;
   }
 
   void _cycleQuickDates() {
@@ -200,23 +318,20 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
 
       switch (_currentQuickDateIndex) {
         case 0: // Today
-          selectedDate = DateTime.now();
+          _applySelectedDate(DateTime.now());
           break;
         case 1: // Tomorrow
-          selectedDate = DateTime.now().add(const Duration(days: 1));
+          _applySelectedDate(DateTime.now().add(const Duration(days: 1)));
           break;
         case 2: // Next Week
-          selectedDate = DateTime.now().add(const Duration(days: 7));
+          _applySelectedDate(DateTime.now().add(const Duration(days: 7)));
           break;
         case 3: // Clear
           selectedDate = null;
           selectedTime = null;
           _currentQuickDateIndex = -1;
+          _hasUnsavedChanges = true;
           return;
-      }
-
-      if (selectedTime == null && selectedDate != null) {
-        selectedTime = const TimeOfDay(hour: 9, minute: 0);
       }
     });
   }
@@ -226,19 +341,17 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
       _currentQuickDateIndex = index;
       switch (index) {
         case 0:
-          selectedDate = DateTime.now();
+          _applySelectedDate(DateTime.now());
           break;
         case 1:
-          selectedDate = DateTime.now().add(const Duration(days: 1));
+          _applySelectedDate(DateTime.now().add(const Duration(days: 1)));
           break;
         case 2:
-          selectedDate = DateTime.now().add(const Duration(days: 7));
+          _applySelectedDate(DateTime.now().add(const Duration(days: 7)));
           break;
         default:
           return;
       }
-
-      selectedTime ??= const TimeOfDay(hour: 9, minute: 0);
     });
   }
 
@@ -255,14 +368,14 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Unsaved Changes',
+                '未保存的更改',
                 style: Theme.of(
                   context,
                 ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 10),
               Text(
-                'You have unsaved changes. Discard them?',
+                '当前有未保存的修改，确定放弃吗？',
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
               const SizedBox(height: 16),
@@ -270,14 +383,14 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
                 children: [
                   Expanded(
                     child: AppDialogButton(
-                      label: 'Keep Editing',
+                      label: '继续编辑',
                       onTap: () => Navigator.pop(context, false),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: AppDialogButton(
-                      label: 'Discard',
+                      label: '放弃',
                       isDestructive: true,
                       onTap: () => Navigator.pop(context, true),
                     ),
@@ -451,6 +564,7 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
           setState(() {
             selectedQuadrant = intent.quadrant;
             _quadrantError = null;
+            _hasUnsavedChanges = true;
           });
           HapticFeedback.selectionClick();
           return null;
@@ -479,7 +593,18 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
         actions: actions,
         child: Shortcuts(
           shortcuts: shortcuts,
-          child: Scaffold(
+          child: Focus(
+            onKeyEvent: (_, event) {
+              if (event is KeyDownEvent) {
+                final isCtrl = HardwareKeyboard.instance.isControlPressed ||
+                    HardwareKeyboard.instance.isMetaPressed;
+                if (isCtrl && event.logicalKey == LogicalKeyboardKey.keyV) {
+                  _tryPasteImageOnShortcut();
+                }
+              }
+              return KeyEventResult.ignored;
+            },
+            child: Scaffold(
             backgroundColor: colorScheme.surface,
             body: Stack(
               children: [
@@ -506,6 +631,7 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
           ),
         ),
       ),
+      ),
     );
   }
 
@@ -519,25 +645,32 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
     Color suggestionColor = colorScheme.primary;
 
     if (selectedDate != null && selectedQuadrant != null) {
-      final diff = selectedDate!.difference(DateTime.now()).inDays;
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final targetDay = DateTime(
+        selectedDate!.year,
+        selectedDate!.month,
+        selectedDate!.day,
+      );
+      final diff = targetDay.difference(today).inDays;
       final quadrantColor = quadrantInfo[selectedQuadrant]!['color'] as Color;
 
       if (selectedQuadrant == Quadrant.urgentImportant && diff > 3) {
         suggestion =
-            'This task is due in $diff days. Consider moving to "Plan" quadrant.';
+            '该任务距离截止还有 $diff 天，可考虑先归入「重要不紧急」象限。';
         icon = Icons.info_outline_rounded;
         suggestionColor = const Color(0xFF2ED573);
       } else if (selectedQuadrant == Quadrant.notUrgentImportant && diff <= 1) {
-        suggestion = 'This task is due soon! Consider moving to "Do" quadrant.';
+        suggestion = '该任务即将到期！建议调整到「重要且紧急」象限。';
         icon = Icons.warning_amber_rounded;
         suggestionColor = const Color(0xFFFF4757);
       } else {
-        suggestion = 'Great choice! This matches the Eisenhower Matrix.';
+        suggestion = '分配合理，符合四象限时间管理原则。';
         icon = Icons.check_circle_outline_rounded;
         suggestionColor = quadrantColor;
       }
     } else if (selectedQuadrant != null) {
-      suggestion = 'Add a due date to better prioritize this task.';
+      suggestion = '建议设置截止日期，以便更准确地安排优先级。';
       icon = Icons.calendar_today_rounded;
     }
 
@@ -586,7 +719,7 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
               CircularProgressIndicator(color: colorScheme.primary),
               const SizedBox(height: 16),
               Text(
-                'Saving task...',
+                '正在保存任务…',
                 style: TextStyle(
                   color: colorScheme.onSurface,
                   fontWeight: FontWeight.w600,
@@ -625,7 +758,7 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
                     Icon(Icons.keyboard_rounded, color: colorScheme.primary),
                     const SizedBox(width: 12),
                     Text(
-                      'Keyboard Shortcuts',
+                      '快捷键说明',
                       style: theme.textTheme.titleLarge?.copyWith(
                         fontWeight: FontWeight.w700,
                       ),
@@ -638,14 +771,14 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
                   ],
                 ),
                 const SizedBox(height: 16),
-                _buildShortcutRow('Ctrl + Enter', 'Save task'),
-                _buildShortcutRow('Esc', 'Cancel'),
-                _buildShortcutRow('Ctrl + Q', 'Toggle priority panel'),
-                _buildShortcutRow('Ctrl + D', 'Cycle quick dates'),
-                _buildShortcutRow('Ctrl + 1..4', 'Set priority quadrant'),
-                _buildShortcutRow('Ctrl + Shift + 1..3', 'Set quick date'),
-                _buildShortcutRow('?', 'Show shortcuts'),
-                _buildShortcutRow('Tab', 'Navigate fields'),
+                _buildShortcutRow('Ctrl + Enter', '保存任务'),
+                _buildShortcutRow('Esc', '取消并返回'),
+                _buildShortcutRow('Ctrl + Q', '展开 / 收起象限面板'),
+                _buildShortcutRow('Ctrl + D', '循环切换快捷日期'),
+                _buildShortcutRow('Ctrl + 1..4', '设置所属象限'),
+                _buildShortcutRow('Ctrl + Shift + 1..3', '设置快捷日期'),
+                _buildShortcutRow('?', '显示快捷键说明'),
+                _buildShortcutRow('Tab', '切换输入焦点'),
               ],
             ),
           ),
@@ -697,7 +830,7 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
               Icon(Icons.bolt_rounded, color: colorScheme.primary, size: 18),
               const SizedBox(width: 8),
               Text(
-                'Quick Dates',
+                '快捷日期',
                 style: theme.textTheme.titleSmall?.copyWith(
                   fontWeight: FontWeight.w700,
                 ),
@@ -721,17 +854,17 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          _buildQuickDateButton('Today', DateTime.now(), theme, colorScheme),
+          _buildQuickDateButton('今天', DateTime.now(), theme, colorScheme),
           const SizedBox(height: 8),
           _buildQuickDateButton(
-            'Tomorrow',
+            '明天',
             DateTime.now().add(const Duration(days: 1)),
             theme,
             colorScheme,
           ),
           const SizedBox(height: 8),
           _buildQuickDateButton(
-            'Next Week',
+            '下周',
             DateTime.now().add(const Duration(days: 7)),
             theme,
             colorScheme,
@@ -756,8 +889,7 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
     return InkWell(
       onTap: () {
         setState(() {
-          selectedDate = date;
-          selectedTime ??= const TimeOfDay(hour: 9, minute: 0);
+          _applySelectedDate(date);
         });
       },
       borderRadius: BorderRadius.circular(8),
@@ -811,7 +943,9 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
             IconButton(
               onPressed: () async {
                 if (await _onWillPop()) {
-                  Navigator.pop(context);
+                  if (mounted) {
+                    Navigator.pop(context);
+                  }
                 }
               },
               icon: const Icon(Icons.arrow_back_rounded, size: 20),
@@ -842,7 +976,7 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  isEditing ? 'Edit Task' : 'New Task',
+                  isEditing ? '编辑任务' : '新建任务',
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w700,
                     color: colorScheme.onSurface,
@@ -850,7 +984,7 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
                 ),
                 if (_hasUnsavedChanges)
                   Text(
-                    'Unsaved changes',
+                    '有未保存的更改',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colorScheme.primary,
                       fontSize: 11,
@@ -869,7 +1003,7 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
                         onPressed: () =>
                             setState(() => _showShortcuts = !_showShortcuts),
                         icon: const Icon(Icons.keyboard_rounded, size: 18),
-                        tooltip: 'Keyboard Shortcuts (?)',
+                        tooltip: '快捷键 (?)',
                         style: IconButton.styleFrom(
                           backgroundColor: colorScheme.surfaceContainerHighest
                               .withValues(alpha: 0.5),
@@ -883,7 +1017,7 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
                             Icons.delete_outline_rounded,
                             size: 16,
                           ),
-                          label: const Text('Delete'),
+                          label: const Text('删除'),
                           style: OutlinedButton.styleFrom(
                             foregroundColor: colorScheme.error,
                             side: BorderSide(
@@ -924,7 +1058,7 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
                                 ),
                                 const SizedBox(width: 6),
                                 Text(
-                                  isEditing ? 'Update' : 'Create',
+                                  isEditing ? '保存修改' : '创建任务',
                                   style: TextStyle(
                                     color: colorScheme.onSecondary,
                                     fontSize: 14,
@@ -966,7 +1100,7 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
               ),
               const SizedBox(width: 8),
               Text(
-                'Task Details',
+                '任务详情',
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.w700,
                   color: colorScheme.onSurface,
@@ -979,7 +1113,7 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'Title',
+                '标题',
                 style: theme.textTheme.titleSmall?.copyWith(
                   fontWeight: FontWeight.w600,
                   color: colorScheme.onSurface,
@@ -1008,7 +1142,7 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
               color: colorScheme.onSurface,
             ),
             decoration: InputDecoration(
-              hintText: 'What needs to be done?',
+              hintText: '需要做什么？',
               hintStyle: TextStyle(
                 color: colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
                 fontSize: 14,
@@ -1043,7 +1177,7 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
           ),
           const SizedBox(height: 20),
           Text(
-            'Notes',
+            '备注',
             style: theme.textTheme.titleSmall?.copyWith(
               fontWeight: FontWeight.w600,
               color: colorScheme.onSurface,
@@ -1059,7 +1193,7 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
               color: colorScheme.onSurface,
             ),
             decoration: InputDecoration(
-              hintText: 'Add details, context, or notes...',
+              hintText: '补充细节、背景或链接…',
               hintStyle: TextStyle(
                 color: colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
                 fontSize: 14,
@@ -1084,8 +1218,31 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
             ),
           ),
           const SizedBox(height: 20),
+          TaskImageAttachmentsEditor(
+            imagePaths: _imagePaths,
+            attachmentPaths: _attachmentPaths,
+            accentColor: selectedQuadrant?.color ?? colorScheme.primary,
+            isBusy: _pastingImage,
+            onPickImages: _pickImages,
+            onPickAttachments: _pickAttachments,
+            onPasteImage: () => _pasteImage(silentIfEmpty: false),
+            onRemoveAt: (index) {
+              setState(() {
+                _imagePaths = List<String>.from(_imagePaths)..removeAt(index);
+                _hasUnsavedChanges = true;
+              });
+            },
+            onRemoveAttachmentAt: (index) {
+              setState(() {
+                _attachmentPaths = List<String>.from(_attachmentPaths)
+                  ..removeAt(index);
+                _hasUnsavedChanges = true;
+              });
+            },
+          ),
+          const SizedBox(height: 20),
           Text(
-            'Due Date & Time',
+            '截止日期与时间',
             style: theme.textTheme.titleSmall?.copyWith(
               fontWeight: FontWeight.w600,
               color: colorScheme.onSurface,
@@ -1135,8 +1292,8 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
                       const SizedBox(width: 8),
                       Text(
                         selectedDate != null
-                            ? '${selectedDate!.day}/${selectedDate!.month}/${selectedDate!.year}'
-                            : 'Pick Date',
+                            ? '${selectedDate!.year}年${selectedDate!.month}月${selectedDate!.day}日'
+                            : '选择日期',
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: selectedDate != null
                               ? colorScheme.primary
@@ -1185,8 +1342,8 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
                         const SizedBox(width: 8),
                         Text(
                           selectedTime != null
-                              ? selectedTime!.format(context)
-                              : 'Pick Time',
+                              ? '${selectedTime!.hour.toString().padLeft(2, '0')}:${selectedTime!.minute.toString().padLeft(2, '0')}'
+                              : '选择时间',
                           style: theme.textTheme.bodyMedium?.copyWith(
                             color: selectedTime != null
                                 ? colorScheme.primary
@@ -1209,6 +1366,7 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
                     selectedDate = null;
                     selectedTime = null;
                     _currentQuickDateIndex = -1;
+                    _hasUnsavedChanges = true;
                   });
                 },
                 icon: const Icon(Icons.close_rounded, size: 16),
@@ -1258,7 +1416,7 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
                       Row(
                         children: [
                           Text(
-                            '${_monthName(displayMonth.month)} ${displayMonth.year}',
+                            '${displayMonth.year}年${displayMonth.month}月',
                             style: theme.textTheme.titleMedium?.copyWith(
                               fontWeight: FontWeight.w700,
                             ),
@@ -1295,7 +1453,7 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
                       const SizedBox(height: 12),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceAround,
-                        children: ['S', 'M', 'T', 'W', 'T', 'F', 'S']
+                        children: ['日', '一', '二', '三', '四', '五', '六']
                             .map(
                               (d) => SizedBox(
                                 width: 36,
@@ -1350,14 +1508,8 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
                                 ? null
                                 : () {
                                     setState(() {
-                                      selectedDate = date;
                                       _currentQuickDateIndex = -1;
-                                      if (selectedTime == null) {
-                                        selectedTime = const TimeOfDay(
-                                          hour: 9,
-                                          minute: 0,
-                                        );
-                                      }
+                                      _applySelectedDate(date);
                                     });
                                     Navigator.pop(context);
                                   },
@@ -1401,7 +1553,7 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
                         children: [
                           TextButton(
                             onPressed: () => Navigator.pop(context),
-                            child: const Text('Cancel'),
+                            child: const Text('取消'),
                           ),
                         ],
                       ),
@@ -1433,7 +1585,7 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
                 borderRadius: BorderRadius.circular(16),
               ),
               child: SizedBox(
-                width: 280,
+                width: 304,
                 child: Padding(
                   padding: const EdgeInsets.all(24),
                   child: Column(
@@ -1441,7 +1593,7 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Select time',
+                        '选择时间',
                         style: theme.textTheme.titleMedium?.copyWith(
                           fontWeight: FontWeight.w700,
                         ),
@@ -1487,7 +1639,7 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
                           Column(
                             children: [
                               _amPmButton(
-                                label: 'AM',
+                                label: '上午',
                                 selected: isAm,
                                 onTap: () => setDialogState(() {
                                   isAm = true;
@@ -1498,7 +1650,7 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
                               ),
                               const SizedBox(height: 6),
                               _amPmButton(
-                                label: 'PM',
+                                label: '下午',
                                 selected: !isAm,
                                 onTap: () => setDialogState(() {
                                   isAm = false;
@@ -1519,7 +1671,7 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
                         children: [
                           TextButton(
                             onPressed: () => Navigator.pop(context),
-                            child: const Text('Cancel'),
+                            child: const Text('取消'),
                           ),
                           const SizedBox(width: 8),
                           FilledButton(
@@ -1529,6 +1681,7 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
                                   hour: hour,
                                   minute: minute,
                                 );
+                                _hasUnsavedChanges = true;
                               });
                               Navigator.pop(context);
                             },
@@ -1537,7 +1690,7 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
                                 borderRadius: BorderRadius.circular(8),
                               ),
                             ),
-                            child: const Text('Confirm'),
+                            child: const Text('确定'),
                           ),
                         ],
                       ),
@@ -1562,43 +1715,58 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
     bool padZero = false,
     int step = 1,
   }) {
-    return Container(
-      width: 64,
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          IconButton(
-            onPressed: () {
-              int next = value + step;
-              if (next > max) next = min;
-              onChanged(next);
-            },
-            icon: const Icon(Icons.keyboard_arrow_up_rounded, size: 20),
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            constraints: const BoxConstraints(),
-          ),
-          Text(
-            padZero ? value.toString().padLeft(2, '0') : value.toString(),
-            style: theme.textTheme.headlineSmall?.copyWith(
-              fontWeight: FontWeight.w700,
-              color: colorScheme.onSurface,
+    void decrement() {
+      int next = value - step;
+      if (next < min) next = max;
+      onChanged(next);
+    }
+
+    void increment() {
+      int next = value + step;
+      if (next > max) next = min;
+      onChanged(next);
+    }
+
+    return Listener(
+      onPointerSignal: (event) {
+        if (event is PointerScrollEvent) {
+          if (event.scrollDelta.dy > 0) {
+            increment();
+          } else if (event.scrollDelta.dy < 0) {
+            decrement();
+          }
+        }
+      },
+      child: Container(
+        width: 64,
+        decoration: BoxDecoration(
+          color: colorScheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              onPressed: decrement,
+              icon: const Icon(Icons.keyboard_arrow_up_rounded, size: 20),
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              constraints: const BoxConstraints(),
             ),
-          ),
-          IconButton(
-            onPressed: () {
-              int next = value - step;
-              if (next < min) next = max;
-              onChanged(next);
-            },
-            icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 20),
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            constraints: const BoxConstraints(),
-          ),
-        ],
+            Text(
+              padZero ? value.toString().padLeft(2, '0') : value.toString(),
+              style: theme.textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: colorScheme.onSurface,
+              ),
+            ),
+            IconButton(
+              onPressed: increment,
+              icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 20),
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              constraints: const BoxConstraints(),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1634,24 +1802,6 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
     );
   }
 
-  String _monthName(int month) {
-    const months = [
-      'January',
-      'February',
-      'March',
-      'April',
-      'May',
-      'June',
-      'July',
-      'August',
-      'September',
-      'October',
-      'November',
-      'December',
-    ];
-    return months[month - 1];
-  }
-
   Widget _buildQuadrantPanel(ThemeData theme, ColorScheme colorScheme) {
     final quadrantNames = ref.watch(quadrantNamesProvider);
 
@@ -1673,7 +1823,7 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Priority',
+                  '所属象限',
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w700,
                     color: colorScheme.onSurface,
@@ -1719,7 +1869,7 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
           if (!_isQuadrantPanelCollapsed) ...[
             const SizedBox(height: 6),
             Text(
-              'Choose urgency & importance',
+              '选择紧急与重要程度',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: colorScheme.onSurfaceVariant,
                 fontSize: 11,
@@ -1747,6 +1897,7 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
                     setState(() {
                       selectedQuadrant = quadrant;
                       _quadrantError = null;
+                      _hasUnsavedChanges = true;
                     });
                     HapticFeedback.selectionClick();
                   },
@@ -1858,7 +2009,7 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
               )
             else
               Text(
-                'No priority selected',
+                '未选择象限',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: colorScheme.onSurfaceVariant,
                   fontStyle: FontStyle.italic,
@@ -1878,7 +2029,9 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
         ? null
         : notesController.text.trim();
 
+    final bool isEditing = widget.task != null;
     DateTime? finalDateTime;
+    bool isFutureDue = false;
     if (selectedDate != null) {
       try {
         finalDateTime = DateTime(
@@ -1893,25 +2046,29 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
           finalDateTime,
           tz.local,
         );
+        isFutureDue = tzDateTime.isAfter(tz.TZDateTime.now(tz.local));
+        final bool isUnchangedExistingDue =
+            isEditing &&
+            widget.task?.dueDate != null &&
+            finalDateTime == widget.task!.dueDate;
 
-        if (!tzDateTime.isAfter(tz.TZDateTime.now(tz.local))) {
+        if (!isFutureDue && !isUnchangedExistingDue) {
           setState(() => _isSaving = false);
           _showSnackbar(
             context,
-            'Please select a future date and time',
+            '请选择晚于当前时间的截止日期与时间',
             isError: true,
           );
           return;
         }
       } catch (e) {
         setState(() => _isSaving = false);
-        _showSnackbar(context, 'Invalid date/time selection', isError: true);
+        _showSnackbar(context, '日期或时间无效', isError: true);
         return;
       }
     }
 
     final notificationService = NotificationService();
-    final bool isEditing = widget.task != null;
     final String taskId = widget.task?.id ?? const Uuid().v4();
     final int notificationId = notificationService.notificationIdForTask(
       taskId,
@@ -1924,14 +2081,14 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
     bool notificationScheduled = false;
     String? notificationError;
 
-    if (finalDateTime != null) {
+    if (finalDateTime != null && isFutureDue) {
       try {
         await notificationService.onReady;
         final hasPermissions = await notificationService
             .requestAllPermissions();
 
         if (!hasPermissions) {
-          notificationError = 'Notification permissions required';
+          notificationError = '需要开启通知权限';
         } else {
           final tz.TZDateTime scheduledTime = tz.TZDateTime.from(
             finalDateTime,
@@ -1939,15 +2096,15 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
           );
           await notificationService.scheduleNotification(
             id: notificationId,
-            title: 'Task Due: $title',
-            body: notes ?? "Time for your task: $title",
+            title: '任务到期提醒：$title',
+            body: notes ?? '该处理任务了：$title',
             scheduledDate: scheduledTime,
             payload: taskId,
           );
           notificationScheduled = true;
         }
       } catch (e) {
-        notificationError = 'Failed to schedule notification';
+        notificationError = '设置到期提醒失败';
       }
     }
 
@@ -1960,39 +2117,42 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
       isCompleted: widget.task?.isCompleted ?? false,
       createdAt: widget.task?.createdAt ?? DateTime.now(),
       updatedAt: DateTime.now(),
+      imagePaths: _imagePaths,
+      attachmentPaths: _attachmentPaths,
     );
 
     ref.read(taskProvider.notifier).updateTask(newTask);
 
     setState(() => _isSaving = false);
 
-    if (context.mounted) {
-      if (notificationScheduled && finalDateTime != null) {
-        final timeUntil = finalDateTime.difference(DateTime.now());
-        final hoursUntil = timeUntil.inHours;
-        final minutesUntil = timeUntil.inMinutes % 60;
+    if (!mounted) return;
+    if (notificationScheduled && finalDateTime != null) {
+      final timeUntil = finalDateTime.difference(DateTime.now());
+      final hoursUntil = timeUntil.inHours;
+      final minutesUntil = timeUntil.inMinutes % 60;
 
-        String timeMessage = '';
-        if (hoursUntil > 0) {
-          timeMessage = ' (in ${hoursUntil}h ${minutesUntil}m)';
-        } else if (minutesUntil > 0) {
-          timeMessage = ' (in ${minutesUntil}m)';
-        } else {
-          timeMessage = ' (soon!)';
-        }
-
-        _showSnackbar(
-          context,
-          'Task saved with reminder$timeMessage',
-          isError: false,
-        );
-      } else if (notificationError != null) {
-        _showSnackbar(context, notificationError, isError: true);
+      String timeMessage = '';
+      if (hoursUntil > 0) {
+        timeMessage = '（$hoursUntil小时$minutesUntil分钟后提醒）';
+      } else if (minutesUntil > 0) {
+        timeMessage = '（$minutesUntil分钟后提醒）';
       } else {
-        _showSnackbar(context, 'Task saved successfully!', isError: false);
+        timeMessage = '（即将提醒）';
       }
 
-      await Future.delayed(const Duration(milliseconds: 300));
+      _showSnackbar(
+        context,
+        '任务已保存并设置提醒$timeMessage',
+        isError: false,
+      );
+    } else if (notificationError != null) {
+      _showSnackbar(context, notificationError, isError: true);
+    } else {
+      _showSnackbar(context, '任务已保存！', isError: false);
+    }
+
+    await Future.delayed(const Duration(milliseconds: 300));
+    if (mounted) {
       Navigator.pop(context);
     }
   }
@@ -2011,7 +2171,7 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Delete Task',
+                '删除任务',
                 style: theme.textTheme.titleLarge?.copyWith(
                   fontWeight: FontWeight.w700,
                   color: colorScheme.onSurface,
@@ -2019,7 +2179,7 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
               ),
               const SizedBox(height: 10),
               Text(
-                'This action cannot be undone. Are you sure?',
+                '删除后无法恢复，确定要删除吗？',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: colorScheme.onSurfaceVariant,
                 ),
@@ -2029,14 +2189,14 @@ class _DesktopTaskEditScreenState extends ConsumerState<DesktopTaskEditScreen> {
                 children: [
                   Expanded(
                     child: AppDialogButton(
-                      label: 'Cancel',
+                      label: '取消',
                       onTap: () => Navigator.pop(context),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: AppDialogButton(
-                      label: 'Delete',
+                      label: '删除',
                       isDestructive: true,
                       onTap: () {
                         ref

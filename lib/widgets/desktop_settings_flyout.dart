@@ -2,16 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'dart:ui' as ui;
 import '../providers/app_icon_badge_provider.dart';
+import '../providers/overdue_popup_provider.dart';
 import '../providers/show_completed_provider.dart';
 import '../providers/task_provider.dart';
 import '../providers/theme_provider.dart';
+import '../services/notification_service.dart';
 import 'app_dialog.dart';
 
 const Color _macDanger = Color(0xFFFF4D57);
-const String _changelogUrl = 'https://github.com/Appaxaap/Focus/releases';
 
 bool _isDarkScheme(ColorScheme cs) => cs.brightness == Brightness.dark;
 
@@ -230,6 +230,8 @@ class _DesktopSettingsFlyoutState extends ConsumerState<_DesktopSettingsFlyout>
     final showCompleted = showCompletedAsync.value ?? false;
     final appIconBadgeEnabledAsync = ref.watch(appIconBadgeProvider);
     final appIconBadgeEnabled = appIconBadgeEnabledAsync.value ?? true;
+    final overduePopupEnabledAsync = ref.watch(overduePopupProvider);
+    final overduePopupEnabled = overduePopupEnabledAsync.value ?? true;
     final allTasks = ref.watch(taskProvider);
     final completedCount = allTasks.where((t) => t.isCompleted).length;
 
@@ -241,7 +243,7 @@ class _DesktopSettingsFlyoutState extends ConsumerState<_DesktopSettingsFlyout>
             Expanded(
               child: _themeButton(
                 icon: Icons.nights_stay_rounded,
-                label: 'Dark',
+                label: '深色',
                 selected: appTheme == AppTheme.dark,
                 onTap: () {
                   ref.read(themeProvider.notifier).setTheme(AppTheme.dark);
@@ -256,7 +258,7 @@ class _DesktopSettingsFlyoutState extends ConsumerState<_DesktopSettingsFlyout>
             Expanded(
               child: _themeButton(
                 icon: Icons.wb_sunny_rounded,
-                label: 'Light',
+                label: '浅色',
                 selected: appTheme == AppTheme.light,
                 onTap: () {
                   ref.read(themeProvider.notifier).setTheme(AppTheme.light);
@@ -271,7 +273,7 @@ class _DesktopSettingsFlyoutState extends ConsumerState<_DesktopSettingsFlyout>
             Expanded(
               child: _themeButton(
                 icon: Icons.brightness_3_rounded,
-                label: 'AMOLED',
+                label: '纯黑',
                 selected: appTheme == AppTheme.amoled,
                 onTap: () {
                   ref.read(themeProvider.notifier).setTheme(AppTheme.amoled);
@@ -289,7 +291,7 @@ class _DesktopSettingsFlyoutState extends ConsumerState<_DesktopSettingsFlyout>
           width: double.infinity,
           child: _themeButton(
             icon: Icons.info_outline_rounded,
-            label: 'About',
+            label: '关于',
             selected: false,
             onTap: () => _navigateTo(true),
             colorScheme: colorScheme,
@@ -299,6 +301,8 @@ class _DesktopSettingsFlyoutState extends ConsumerState<_DesktopSettingsFlyout>
         ),
         const SizedBox(height: 10),
         _showCompletedRow(showCompleted, theme, colorScheme, accent),
+        const SizedBox(height: 10),
+        _overduePopupRow(overduePopupEnabled, theme, colorScheme, accent),
         const SizedBox(height: 10),
         _appIconBadgeRow(appIconBadgeEnabled, theme, colorScheme, accent),
         const SizedBox(height: 10),
@@ -344,7 +348,7 @@ class _DesktopSettingsFlyoutState extends ConsumerState<_DesktopSettingsFlyout>
                     ? accent
                     : _ink(colorScheme, dark: 0.55, light: 0.75),
                 fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                fontSize: 11,
+                fontSize: 12.5,
               ),
             ),
             const SizedBox(height: 4),
@@ -379,19 +383,19 @@ class _DesktopSettingsFlyoutState extends ConsumerState<_DesktopSettingsFlyout>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Show Completed',
+                  '显示已完成',
                   style: theme.textTheme.bodyMedium?.copyWith(
                     fontWeight: FontWeight.w600,
                     color: _ink(colorScheme, dark: 0.92, light: 0.92),
-                    fontSize: 13,
+                    fontSize: 14.5,
                   ),
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  'Display finished tasks',
+                  '在界面中显示已完成任务',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: _ink(colorScheme, dark: 0.45, light: 0.62),
-                    fontSize: 11,
+                    fontSize: 12.5,
                   ),
                 ),
               ],
@@ -449,21 +453,21 @@ class _DesktopSettingsFlyoutState extends ConsumerState<_DesktopSettingsFlyout>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Clear Completed',
+                      '清理已完成',
                       style: theme.textTheme.bodyMedium?.copyWith(
                         fontWeight: FontWeight.w600,
                         color: _ink(colorScheme, dark: 0.92, light: 0.92),
-                        fontSize: 13,
+                        fontSize: 14.5,
                       ),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       hasCompleted
-                          ? '$completedCount finished tasks'
-                          : 'No tasks to clear',
+                          ? '共 $completedCount 条已完成任务'
+                          : '暂无可清理任务',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: _ink(colorScheme, dark: 0.45, light: 0.62),
-                        fontSize: 11,
+                        fontSize: 12.5,
                       ),
                     ),
                   ],
@@ -477,6 +481,101 @@ class _DesktopSettingsFlyoutState extends ConsumerState<_DesktopSettingsFlyout>
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _overduePopupRow(
+    bool overduePopupEnabled,
+    ThemeData theme,
+    ColorScheme colorScheme,
+    Color accent,
+  ) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      decoration: _glassTile(colorScheme),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '逾期桌面弹窗提醒',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: _ink(colorScheme, dark: 0.92, light: 0.92),
+                        fontSize: 14.5,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '任务逾期时弹出系统通知并置顶提醒',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: _ink(colorScheme, dark: 0.45, light: 0.62),
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              _macToggle(
+                value: overduePopupEnabled,
+                accent: accent,
+                onChanged: (value) {
+                  ref.read(overduePopupProvider.notifier).setEnabled(value);
+                  HapticFeedback.lightImpact();
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                side: BorderSide(
+                  color: accent.withValues(alpha: 0.35),
+                  width: 0.8,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              onPressed: () async {
+                HapticFeedback.selectionClick();
+                try {
+                  await NotificationService().showNow(
+                    id: 900099,
+                    title: '四象限 · 桌面提醒测试',
+                    body: '桌面通知正常！任务逾期时将自动弹窗并播放提示音。',
+                    urgent: true,
+                    includeTaskActions: false,
+                  );
+                } catch (_) {}
+              },
+              icon: Icon(
+                Icons.notifications_active_outlined,
+                size: 15,
+                color: accent,
+              ),
+              label: Text(
+                '测试桌面通知',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: accent,
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -497,19 +596,19 @@ class _DesktopSettingsFlyoutState extends ConsumerState<_DesktopSettingsFlyout>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'App Icon Badge',
+                  '应用图标角标',
                   style: theme.textTheme.bodyMedium?.copyWith(
                     fontWeight: FontWeight.w600,
                     color: _ink(colorScheme, dark: 0.92, light: 0.92),
-                    fontSize: 13,
+                    fontSize: 14.5,
                   ),
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  'Show due task count',
+                  '显示到期任务数量',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: _ink(colorScheme, dark: 0.45, light: 0.62),
-                    fontSize: 11,
+                    fontSize: 12.5,
                   ),
                 ),
               ],
@@ -556,7 +655,7 @@ class _DesktopSettingsFlyoutState extends ConsumerState<_DesktopSettingsFlyout>
             ),
             const SizedBox(width: 12),
             Text(
-              'About Focus',
+              '关于 四象限',
               style: theme.textTheme.titleSmall?.copyWith(
                 fontWeight: FontWeight.w700,
                 color: _ink(colorScheme, dark: 0.92, light: 0.92),
@@ -572,130 +671,35 @@ class _DesktopSettingsFlyoutState extends ConsumerState<_DesktopSettingsFlyout>
           child: Column(
             children: [
               Text(
-                _version.isNotEmpty ? 'Version $_version' : 'Version 2.1.0',
+                _version.isNotEmpty ? '版本 $_version' : '版本 2.2.8',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: _ink(colorScheme, dark: 0.45, light: 0.62),
-                  fontSize: 12,
+                  fontSize: 13,
                 ),
               ),
               const SizedBox(height: 8),
               Text(
-                'Built as a quiet space for clear, intentional work.',
+                '专注当下，用四象限清晰规划每一天。',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: _ink(colorScheme, dark: 0.92, light: 0.92),
                   fontWeight: FontWeight.w600,
-                  fontSize: 12,
+                  fontSize: 13.5,
                 ),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 8),
               Text(
-                'All data stays on your device',
+                '所有数据仅保存在本地设备',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: _ink(colorScheme, dark: 0.45, light: 0.62),
-                  fontSize: 11,
+                  fontSize: 12.5,
                 ),
                 textAlign: TextAlign.center,
               ),
             ],
           ),
         ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(
-              child: _aboutLinkButton(
-                icon: Icons.code_rounded,
-                label: 'Source',
-                url: 'https://github.com/Appaxaap/Focus',
-                colorScheme: colorScheme,
-                theme: theme,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _aboutLinkButton(
-                icon: Icons.bug_report_rounded,
-                label: 'Issues',
-                url: 'https://github.com/Appaxaap/Focus/issues',
-                colorScheme: colorScheme,
-                theme: theme,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _aboutLinkButton(
-                icon: Icons.telegram_rounded,
-                label: 'Community',
-                url: 'https://t.me/+IdAIopSTiXowYWFl',
-                colorScheme: colorScheme,
-                theme: theme,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        SizedBox(
-          width: double.infinity,
-          child: _aboutLinkButton(
-            icon: Icons.update_rounded,
-            label: 'Changelog',
-            url: _changelogUrl,
-            colorScheme: colorScheme,
-            theme: theme,
-          ),
-        ),
-        const SizedBox(height: 10),
-        GestureDetector(
-          onTap: () => _launchUrl('https://buymeacoffee.com/bxmbshr'),
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            decoration: _glassTile(colorScheme),
-            child: Center(
-              child: Text(
-                'Support Focus',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: _ink(colorScheme, dark: 0.92, light: 0.92),
-                  fontSize: 13,
-                ),
-              ),
-            ),
-          ),
-        ),
       ],
-    );
-  }
-
-  Widget _aboutLinkButton({
-    required IconData icon,
-    required String label,
-    required String url,
-    required ColorScheme colorScheme,
-    required ThemeData theme,
-  }) {
-    return GestureDetector(
-      onTap: () => _launchUrl(url),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        decoration: _glassTile(colorScheme),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 18, color: _ink(colorScheme, dark: 0.6, light: 0.75)),
-            const SizedBox(height: 5),
-            Text(
-              label,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: _ink(colorScheme, dark: 0.55, light: 0.75),
-                fontSize: 10,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 
@@ -715,15 +719,14 @@ class _DesktopSettingsFlyoutState extends ConsumerState<_DesktopSettingsFlyout>
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-            'Clear completed tasks?',
+            '清理已完成任务？',
             style: theme.textTheme.titleMedium?.copyWith(
               fontWeight: FontWeight.w700,
             ),
           ),
               const SizedBox(height: 10),
               Text(
-                'This will permanently remove $count completed '
-                '${count == 1 ? 'task' : 'tasks'}.',
+                '将永久删除 $count 条已完成任务。',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: colorScheme.onSurfaceVariant,
                 ),
@@ -733,14 +736,14 @@ class _DesktopSettingsFlyoutState extends ConsumerState<_DesktopSettingsFlyout>
                 children: [
                   Expanded(
                     child: AppDialogButton(
-                      label: 'Cancel',
+                      label: '取消',
                       onTap: () => Navigator.pop(context, false),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: AppDialogButton(
-                      label: 'Clear',
+                      label: '确认清理',
                       isDestructive: true,
                       onTap: () => Navigator.pop(context, true),
                     ),
@@ -760,10 +763,4 @@ class _DesktopSettingsFlyoutState extends ConsumerState<_DesktopSettingsFlyout>
       ref.read(showCompletedTasksProvider.notifier).set(false);
     }
   }
-
-  Future<void> _launchUrl(String url) async {
-    final uri = Uri.parse(url);
-    await launchUrl(uri, mode: LaunchMode.externalApplication);
-  }
-
 }

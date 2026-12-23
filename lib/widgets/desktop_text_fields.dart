@@ -28,12 +28,12 @@ class DesktopTitleTextField extends StatelessWidget {
         fontWeight: FontWeight.w500,
       ),
       decoration: InputDecoration(
-        labelText: 'Task title',
+        labelText: '任务标题',
         labelStyle: TextStyle(
           color: colorScheme.onSurfaceVariant,
           fontSize: 14,
         ),
-        hintText: 'Enter a clear, actionable title',
+        hintText: '输入清晰、可执行的任务标题',
         hintStyle: TextStyle(
           color: colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
         ),
@@ -82,12 +82,12 @@ class DesktopNotesTextField extends StatelessWidget {
       controller: controller,
       style: TextStyle(color: colorScheme.onSurface, fontSize: 16),
       decoration: InputDecoration(
-        labelText: 'Notes (optional)',
+        labelText: '备注（可选）',
         labelStyle: TextStyle(
           color: colorScheme.onSurfaceVariant,
           fontSize: 14,
         ),
-        hintText: 'Add context, links, or details',
+        hintText: '补充说明、链接或细节',
         hintStyle: TextStyle(
           color: colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
         ),
@@ -137,10 +137,10 @@ class DesktopDateTimeField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final displayText = selectedDate == null
-        ? 'No due date set'
-        : DateFormat('EEEE, MMMM d, y').format(selectedDate!) +
+        ? '未设置截止日期'
+        : DateFormat('yyyy年M月d日').format(selectedDate!) +
               (selectedTime != null
-                  ? ' at ${selectedTime!.format(context)}'
+                  ? ' ${selectedTime!.hour.toString().padLeft(2, '0')}:${selectedTime!.minute.toString().padLeft(2, '0')}'
                   : '');
 
     return MouseRegion(
@@ -173,7 +173,7 @@ class DesktopDateTimeField extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Due date & time',
+                      '截止日期与时间',
                       style: TextStyle(
                         color: colorScheme.onSurfaceVariant,
                         fontSize: 12,
@@ -208,7 +208,7 @@ class DesktopDateTimeField extends StatelessWidget {
                     backgroundColor: colorScheme.surfaceContainerHighest,
                     foregroundColor: colorScheme.onSurfaceVariant,
                   ),
-                  tooltip: 'Clear date & time',
+                  tooltip: '清除日期与时间',
                 ),
             ],
           ),

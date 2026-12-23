@@ -25,13 +25,15 @@ class TaskAdapter extends TypeAdapter<Task> {
       isCompleted: fields[5] as bool,
       createdAt: fields[6] as DateTime?,
       updatedAt: fields[7] as DateTime?,
+      imagePaths: (fields[8] as List?)?.cast<String>() ?? const [],
+      attachmentPaths: (fields[9] as List?)?.cast<String>() ?? const [],
     );
   }
 
   @override
   void write(BinaryWriter writer, Task obj) {
     writer
-      ..writeByte(8)
+      ..writeByte(10)
       ..writeByte(0)
       ..write(obj.id)
       ..writeByte(1)
@@ -47,7 +49,11 @@ class TaskAdapter extends TypeAdapter<Task> {
       ..writeByte(6)
       ..write(obj.createdAt)
       ..writeByte(7)
-      ..write(obj.updatedAt);
+      ..write(obj.updatedAt)
+      ..writeByte(8)
+      ..write(obj.imagePaths)
+      ..writeByte(9)
+      ..write(obj.attachmentPaths);
   }
 
   @override

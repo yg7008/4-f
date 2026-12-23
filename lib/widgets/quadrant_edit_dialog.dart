@@ -47,7 +47,7 @@ class _QuadrantEditDialogState extends ConsumerState<QuadrantEditDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Rename Quadrant',
+              '重命名象限',
               style: theme.textTheme.titleLarge?.copyWith(
                 color: colorScheme.onSurface,
                 fontWeight: FontWeight.w600,
@@ -60,7 +60,7 @@ class _QuadrantEditDialogState extends ConsumerState<QuadrantEditDialog> {
               textCapitalization: TextCapitalization.sentences,
               style: TextStyle(color: colorScheme.onSurface),
               decoration: InputDecoration(
-                hintText: 'Enter new name',
+                hintText: '输入新名称',
                 hintStyle: TextStyle(color: colorScheme.onSurfaceVariant),
                 filled: true,
                 fillColor: colorScheme.surfaceContainerHighest,
@@ -90,14 +90,14 @@ class _QuadrantEditDialogState extends ConsumerState<QuadrantEditDialog> {
               children: [
                 Expanded(
                   child: AppDialogButton(
-                    label: 'Cancel',
+                    label: '取消',
                     onTap: () => Navigator.pop(context),
                   ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: AppDialogButton(
-                    label: 'Save',
+                    label: '保存',
                     isPrimary: true,
                     onTap: _save,
                   ),

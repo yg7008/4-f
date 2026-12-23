@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:focus/models/quadrant_enum.dart';
 import 'package:focus/providers/task_provider.dart';
 import 'package:focus/screens/desktop_task_edit_screen.dart';
 
@@ -55,6 +56,7 @@ class CommandPalette extends ConsumerStatefulWidget {
 class _CommandPaletteState extends ConsumerState<CommandPalette> {
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
+  final FocusNode _keyboardFocusNode = FocusNode();
   List<SearchResult> _searchResults = [];
   int _selectedIndex = 0;
 
@@ -71,6 +73,7 @@ class _CommandPaletteState extends ConsumerState<CommandPalette> {
   void dispose() {
     _searchController.dispose();
     _searchFocusNode.dispose();
+    _keyboardFocusNode.dispose();
     super.dispose();
   }
 
@@ -80,7 +83,7 @@ class _CommandPaletteState extends ConsumerState<CommandPalette> {
 
     final List<Command> commands = [
       Command(
-        name: 'New Task',
+        name: '新建任务',
         icon: Icons.add_circle_outline,
         onExecute: () {
           Navigator.pop(context);
@@ -94,7 +97,7 @@ class _CommandPaletteState extends ConsumerState<CommandPalette> {
       ),
       if (widget.onToggleFocusMode != null)
         Command(
-          name: 'Toggle Focus Mode',
+          name: '切换专注模式',
           icon: Icons.center_focus_strong_rounded,
           onExecute: () {
             Navigator.pop(context);
@@ -103,7 +106,7 @@ class _CommandPaletteState extends ConsumerState<CommandPalette> {
         ),
       if (widget.onToggleShowCompleted != null)
         Command(
-          name: 'Toggle Show Completed',
+          name: '切换显示已完成任务',
           icon: Icons.checklist_rtl_rounded,
           onExecute: () {
             Navigator.pop(context);
@@ -112,7 +115,7 @@ class _CommandPaletteState extends ConsumerState<CommandPalette> {
         ),
       if (widget.onOpenSettings != null)
         Command(
-          name: 'Open Settings',
+          name: '打开设置',
           icon: Icons.settings_rounded,
           onExecute: () {
             Navigator.pop(context);
@@ -121,7 +124,7 @@ class _CommandPaletteState extends ConsumerState<CommandPalette> {
         ),
       if (widget.onOpenShortcuts != null)
         Command(
-          name: 'Show Keyboard Shortcuts',
+          name: '查看快捷键',
           icon: Icons.keyboard_rounded,
           onExecute: () {
             Navigator.pop(context);
@@ -130,7 +133,7 @@ class _CommandPaletteState extends ConsumerState<CommandPalette> {
         ),
       if (widget.onOpenSelectedTask != null)
         Command(
-          name: 'Open Selected Task',
+          name: '打开选中任务',
           icon: Icons.open_in_new_rounded,
           onExecute: () {
             Navigator.pop(context);
@@ -139,7 +142,7 @@ class _CommandPaletteState extends ConsumerState<CommandPalette> {
         ),
       if (widget.onCompleteSelectedTask != null)
         Command(
-          name: 'Complete Selected Task',
+          name: '完成选中任务',
           icon: Icons.check_circle_outline_rounded,
           onExecute: () {
             Navigator.pop(context);
@@ -148,7 +151,7 @@ class _CommandPaletteState extends ConsumerState<CommandPalette> {
         ),
       if (widget.onDeleteSelectedTask != null)
         Command(
-          name: 'Delete Selected Task',
+          name: '删除选中任务',
           icon: Icons.delete_outline_rounded,
           onExecute: () {
             Navigator.pop(context);
@@ -166,7 +169,7 @@ class _CommandPaletteState extends ConsumerState<CommandPalette> {
           .map(
             (cmd) => SearchResult(
               title: cmd.name,
-              type: 'Command',
+              type: '命令',
               icon: cmd.icon,
               onExecute: cmd.onExecute,
             ),
@@ -176,11 +179,15 @@ class _CommandPaletteState extends ConsumerState<CommandPalette> {
     if (query.isNotEmpty) {
       results.addAll(
         allTasks
-            .where((task) => task.title.toLowerCase().contains(lowerCaseQuery))
+            .where(
+              (task) =>
+                  task.title.toLowerCase().contains(lowerCaseQuery) ||
+                  (task.notes?.toLowerCase().contains(lowerCaseQuery) ?? false),
+            )
             .map(
               (task) => SearchResult(
                 title: task.title,
-                type: 'Task',
+                type: '任务 · ${task.quadrant.shortTag} ${task.quadrant.title}',
                 icon: Icons.article_outlined,
                 onExecute: () {
                   Navigator.pop(context);
@@ -242,7 +249,7 @@ class _CommandPaletteState extends ConsumerState<CommandPalette> {
             color: colorScheme.surfaceContainer,
             borderRadius: BorderRadius.circular(16),
             child: KeyboardListener(
-              focusNode: FocusNode(),
+              focusNode: _keyboardFocusNode,
               onKeyEvent: _handleKeyEvent,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -256,7 +263,7 @@ class _CommandPaletteState extends ConsumerState<CommandPalette> {
                       autofocus: true,
                       style: TextStyle(color: colorScheme.onSurface),
                       decoration: InputDecoration(
-                        hintText: 'Type a command or search for a task...',
+                        hintText: '输入命令或搜索任务…',
                         hintStyle: TextStyle(
                           color: colorScheme.onSurfaceVariant,
                         ),
@@ -317,7 +324,7 @@ class _CommandPaletteState extends ConsumerState<CommandPalette> {
                   else
                     const Padding(
                       padding: EdgeInsets.all(24.0),
-                      child: Text('No results found.'),
+                      child: Text('未找到匹配结果'),
                     ),
                 ],
               ),

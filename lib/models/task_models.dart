@@ -29,6 +29,12 @@ class Task {
   @HiveField(7)
   late final DateTime updatedAt;
 
+  @HiveField(8)
+  final List<String> imagePaths;
+
+  @HiveField(9)
+  final List<String> attachmentPaths;
+
   Task({
     required this.id,
     required this.title,
@@ -38,8 +44,12 @@ class Task {
     this.isCompleted = false,
     DateTime? createdAt,
     DateTime? updatedAt,
+    List<String> imagePaths = const [],
+    List<String> attachmentPaths = const [],
   }) : createdAt = createdAt ?? DateTime.now(),
-       updatedAt = updatedAt ?? DateTime.now();
+       updatedAt = updatedAt ?? DateTime.now(),
+       imagePaths = List.unmodifiable(imagePaths),
+       attachmentPaths = List.unmodifiable(attachmentPaths);
 
   Task copyWith({
     String? id,
@@ -50,6 +60,8 @@ class Task {
     bool? isCompleted,
     DateTime? createdAt,
     DateTime? updatedAt,
+    List<String>? imagePaths,
+    List<String>? attachmentPaths,
   }) {
     return Task(
       id: id ?? this.id,
@@ -60,6 +72,8 @@ class Task {
       isCompleted: isCompleted ?? this.isCompleted,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      imagePaths: imagePaths ?? this.imagePaths,
+      attachmentPaths: attachmentPaths ?? this.attachmentPaths,
     );
   }
 
@@ -74,6 +88,8 @@ class Task {
       'isCompleted': isCompleted,
       'createdAt': createdAt.toIso8601String(),
       'updatedAt': updatedAt.toIso8601String(),
+      'imagePaths': imagePaths,
+      'attachmentPaths': attachmentPaths,
     };
   }
 
@@ -81,6 +97,14 @@ class Task {
   static Task fromJson(Map<String, dynamic> json) {
     final String quadStr = json['quadrant'];
     final Quadrant quadrant = _stringToQuadrant(quadStr);
+    final rawImages = json['imagePaths'];
+    final List<String> imagePaths = rawImages is List
+        ? rawImages.whereType<String>().toList()
+        : const [];
+    final rawAttachments = json['attachmentPaths'];
+    final List<String> attachmentPaths = rawAttachments is List
+        ? rawAttachments.whereType<String>().toList()
+        : const [];
 
     return Task(
       id: json['id'],
@@ -91,6 +115,8 @@ class Task {
       isCompleted: json['isCompleted'] ?? false,
       createdAt: DateTime.parse(json['createdAt']),
       updatedAt: DateTime.parse(json['updatedAt']),
+      imagePaths: imagePaths,
+      attachmentPaths: attachmentPaths,
     );
   }
 

@@ -22,6 +22,7 @@ class HiveService {
   static const String _localeKey = 'app_locale';
   static const String _quadrantNamesKey = 'quadrant_names';
   static const String _appIconBadgeEnabledKey = 'app_icon_badge_enabled';
+  static const String _overduePopupEnabledKey = 'overdue_desktop_popup_enabled';
 
   static const String _sunriseTimestampKey = 'sunrise_timestamp';
 
@@ -279,5 +280,15 @@ class HiveService {
   Future<bool> getAppIconBadgeEnabledPreference() async {
     await _ensureInitialized();
     return _prefsBox!.get(_appIconBadgeEnabledKey) as bool? ?? true;
+  }
+
+  Future<void> setOverduePopupEnabledPreference(bool value) async {
+    await _ensureInitialized();
+    await _prefsBox!.put(_overduePopupEnabledKey, value);
+  }
+
+  Future<bool> getOverduePopupEnabledPreference() async {
+    await _ensureInitialized();
+    return _prefsBox!.get(_overduePopupEnabledKey) as bool? ?? true;
   }
 }
