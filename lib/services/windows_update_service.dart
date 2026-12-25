@@ -191,7 +191,14 @@ class WindowsUpdateService {
 
     await Process.start(
       targetFile.path,
-      const ['/SILENT', '/CLOSEAPPLICATIONS', '/RESTARTAPPLICATIONS'],
+      const [
+        '/VERYSILENT',
+        '/CURRENTUSER',
+        '/SUPPRESSMSGBOXES',
+        '/NORESTART',
+        '/CLOSEAPPLICATIONS',
+        '/RESTARTAPPLICATIONS',
+      ],
       mode: ProcessStartMode.detached,
     );
 
