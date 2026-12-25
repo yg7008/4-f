@@ -1,3 +1,18 @@
+## Focus for Windows v3.1.0
+
+### What's New
+
+- Desktop Eisenhower Matrix UI overhaul with task drawer, secondary views, and quick task parsing
+- Overdue desktop popup reminder dialog
+- Task image and file attachment support
+- Updated custom app/tray/notification icons and cleaned up About & window controls
+- Fixed Hive adapter startup conflict
+
+### Downloads
+
+- `Focus-windows-3.1.0-x64-setup.exe` (Windows x64 installer)
+- `Focus-windows-3.1.0-x64-portable.zip` (Windows x64 portable archive)
+
 ## Focus Android v2.2.4
 
 ### Fixes

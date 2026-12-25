@@ -1,0 +1,122 @@
+name: Build and Release Focus Windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to build (e.g. 3.1.0, used for manual test runs without creating a release)'
+        required: false
+        default: '3.1.0'
+  push:
+    tags:
+      - 'v*'
+      - 'windows-*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Resolve Windows version
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "push") {
+            $tag = "${{ github.ref_name }}"
+            if ($tag -match '^v([0-9]+\.[0-9]+\.[0-9]+)$') {
+              $version = $Matches[1]
+            } elseif ($tag -match '^windows-([0-9]+\.[0-9]+\.[0-9]+)$') {
+              $version = $Matches[1]
+            } else {
+              Write-Error "Invalid Windows tag format: $tag. Use vX.Y.Z (e.g. v3.1.0) or windows-X.Y.Z."
+              exit 1
+            }
+          } else {
+            $version = "${{ github.event.inputs.version }}"
+            if (-not $version) { $version = "3.1.0" }
+            $tag = "v$version"
+          }
+          "WINDOWS_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "WINDOWS_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Building Windows release $version (tag: $tag, commit: $(git rev-parse HEAD))"
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.35.2'
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build Windows release
+        run: flutter build windows --release --build-name=${{ env.WINDOWS_VERSION }} --build-number=1
+
+      - name: Package portable ZIP
+        shell: pwsh
+        run: |
+          $version = $env:WINDOWS_VERSION
+          $distDir = "dist"
+          $portableDir = Join-Path $distDir "Focus-windows-$version-x64-portable"
+          $zipPath = Join-Path $distDir "Focus-windows-$version-x64-portable.zip"
+
+          New-Item -ItemType Directory -Force -Path $portableDir | Out-Null
+          Copy-Item -Path "build\windows\x64\runner\Release\*" -Destination $portableDir -Recurse -Force
+          Compress-Archive -Path "$portableDir\*" -DestinationPath $zipPath -Force
+
+          $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLower()
+          "$hash  $(Split-Path -Leaf $zipPath)" | Out-File -FilePath "$zipPath.sha256" -Encoding ascii -NoNewline
+
+      - name: Build Inno Setup installer
+        shell: pwsh
+        run: |
+          $version = $env:WINDOWS_VERSION
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+          if (-not $iscc) {
+            $candidates = @(
+              "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+              "C:\Program Files\Inno Setup 6\ISCC.exe"
+            )
+            $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) {
+            Write-Error "Inno Setup compiler (ISCC.exe) not found."
+            exit 1
+          }
+
+          $baseName = "Focus-windows-$version-x64-setup"
+          & $iscc "/DMyAppVersion=$version" "/DOutputDir=..\dist" "/DOutputBaseFilename=$baseName" "installers\desktop.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $exePath = "dist\$baseName.exe"
+          $hash = (Get-FileHash -Path $exePath -Algorithm SHA256).Hash.ToLower()
+          "$hash  $(Split-Path -Leaf $exePath)" | Out-File -FilePath "$exePath.sha256" -Encoding ascii -NoNewline
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Focus-windows-${{ env.WINDOWS_VERSION }}-x64
+          path: |
+            dist/Focus-windows-${{ env.WINDOWS_VERSION }}-x64-setup.exe
+            dist/Focus-windows-${{ env.WINDOWS_VERSION }}-x64-setup.exe.sha256
+            dist/Focus-windows-${{ env.WINDOWS_VERSION }}-x64-portable.zip
+            dist/Focus-windows-${{ env.WINDOWS_VERSION }}-x64-portable.zip.sha256
+
+      - name: Create GitHub Release
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Focus Windows v${{ env.WINDOWS_VERSION }}"
+          body_path: RELEASE_NOTES_WINDOWS.md
+          draft: false
+          prerelease: false
+          files: |
+            dist/Focus-windows-${{ env.WINDOWS_VERSION }}-x64-setup.exe
+            dist/Focus-windows-${{ env.WINDOWS_VERSION }}-x64-setup.exe.sha256
+            dist/Focus-windows-${{ env.WINDOWS_VERSION }}-x64-portable.zip
+            dist/Focus-windows-${{ env.WINDOWS_VERSION }}-x64-portable.zip.sha256
