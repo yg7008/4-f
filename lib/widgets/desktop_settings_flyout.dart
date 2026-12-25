@@ -11,7 +11,6 @@ import '../providers/show_completed_provider.dart';
 import '../providers/task_provider.dart';
 import '../providers/theme_provider.dart';
 import '../providers/windows_update_provider.dart';
-import '../services/notification_service.dart';
 import 'app_dialog.dart';
 import 'windows_update_dialog.dart';
 
@@ -498,86 +497,39 @@ class _DesktopSettingsFlyoutState extends ConsumerState<_DesktopSettingsFlyout>
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: _glassTile(colorScheme),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '逾期桌面弹窗提醒',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                        color: _ink(colorScheme, dark: 0.92, light: 0.92),
-                        fontSize: 14.5,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '任务逾期时弹出系统通知并置顶提醒',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: _ink(colorScheme, dark: 0.45, light: 0.62),
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '逾期桌面弹窗提醒',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: _ink(colorScheme, dark: 0.92, light: 0.92),
+                    fontSize: 14.5,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              _macToggle(
-                value: overduePopupEnabled,
-                accent: accent,
-                onChanged: (value) {
-                  ref.read(overduePopupProvider.notifier).setEnabled(value);
-                  HapticFeedback.lightImpact();
-                },
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                side: BorderSide(
-                  color: accent.withValues(alpha: 0.35),
-                  width: 0.8,
+                const SizedBox(height: 2),
+                Text(
+                  '任务逾期时弹出系统通知并置顶提醒',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: _ink(colorScheme, dark: 0.45, light: 0.62),
+                    fontSize: 12,
+                  ),
                 ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-              onPressed: () async {
-                HapticFeedback.selectionClick();
-                try {
-                  await NotificationService().showNow(
-                    id: 900099,
-                    title: '四象限 · 桌面提醒测试',
-                    body: '桌面通知正常！任务逾期时将自动弹窗并播放提示音。',
-                    urgent: true,
-                    includeTaskActions: false,
-                  );
-                } catch (_) {}
-              },
-              icon: Icon(
-                Icons.notifications_active_outlined,
-                size: 15,
-                color: accent,
-              ),
-              label: Text(
-                '测试桌面通知',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: accent,
-                ),
-              ),
+              ],
             ),
+          ),
+          const SizedBox(width: 8),
+          _macToggle(
+            value: overduePopupEnabled,
+            accent: accent,
+            onChanged: (value) {
+              ref.read(overduePopupProvider.notifier).setEnabled(value);
+              HapticFeedback.lightImpact();
+            },
           ),
         ],
       ),

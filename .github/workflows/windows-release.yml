@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version to build (e.g. 3.2.0, used for manual test runs without creating a release)'
+        description: 'Version to build (e.g. 3.2.1, used for manual test runs without creating a release)'
         required: false
-        default: '3.2.0'
+        default: '3.2.1'
   push:
     tags:
       - 'v*'

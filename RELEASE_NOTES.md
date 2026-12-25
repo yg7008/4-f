@@ -1,3 +1,15 @@
+## Focus for Windows v3.2.1
+
+### Fixes & Improvements
+
+- Removed leftover "Test Desktop Notification" debug button from desktop settings flyout
+- Improved silent in-app upgrade flags (`/VERYSILENT /CURRENTUSER`) and auto-relaunch after update
+
+### Downloads
+
+- `Focus-windows-3.2.1-x64-setup.exe`
+- `Focus-windows-3.2.1-x64-portable.zip`
+
 ## Focus for Windows v3.2.0
 
 ### What's New
