@@ -16,6 +16,7 @@ import '../providers/overdue_popup_provider.dart';
 import '../providers/quadrant_names_provider.dart';
 import '../providers/show_completed_provider.dart';
 import '../providers/task_provider.dart';
+import '../providers/windows_update_provider.dart';
 import '../services/desktop_event_bus.dart';
 import '../services/notification_service.dart';
 import '../utils/quick_task_parser.dart';
@@ -29,6 +30,7 @@ import '../widgets/task_image_attachments.dart';
 import '../widgets/draggle_area.dart';
 import '../widgets/quadrant_edit_dialog.dart';
 import '../widgets/window_controls.dart';
+import '../widgets/windows_update_dialog.dart';
 
 class OpenCommandPaletteIntent extends Intent {
   const OpenCommandPaletteIntent();
@@ -933,6 +935,7 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
   StreamSubscription<DesktopShellEvent>? _desktopShellSub;
   ProviderSubscription<List<Task>>? _taskReminderSub;
   Timer? _dueReminderTimer;
+  Timer? _updateCheckTimer;
   final FocusNode _homeFocusNode = FocusNode();
   final ScrollController _focusTaskListController = ScrollController();
   final Map<String, DateTime> _taskSnoozedUntil = <String, DateTime>{};
@@ -1022,6 +1025,17 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
       const Duration(seconds: 30),
       (_) => unawaited(_checkOverdueReminders()),
     );
+    if (!kIsWeb && Platform.isWindows) {
+      _updateCheckTimer = Timer(const Duration(seconds: 4), () {
+        if (mounted) {
+          unawaited(
+            ref
+                .read(windowsUpdateProvider.notifier)
+                .checkForUpdates(silent: true),
+          );
+        }
+      });
+    }
   }
 
   @override
@@ -1029,6 +1043,7 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
     _desktopShellSub?.cancel();
     _taskReminderSub?.close();
     _dueReminderTimer?.cancel();
+    _updateCheckTimer?.cancel();
     NotificationService().onNotificationResponse = null;
     _homeFocusNode.dispose();
     _focusTaskListController.dispose();
@@ -2257,6 +2272,57 @@ class _DesktopHomeScreenState extends ConsumerState<DesktopHomeScreen>
                 onTap: () => _navigateToAddTask(context),
               ),
               const SizedBox(width: 8),
+              Consumer(
+                builder: (context, ref, _) {
+                  final updateState = ref.watch(windowsUpdateProvider);
+                  if (!updateState.shouldShowBadge ||
+                      updateState.release == null) {
+                    return const SizedBox.shrink();
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Tooltip(
+                      message:
+                          '发现新版本 v${updateState.release!.version}，点击一键更新',
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: () => showWindowsUpdateDialog(context),
+                        child: Container(
+                          height: 30,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          decoration: BoxDecoration(
+                            color: cs.primary.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: cs.primary.withValues(alpha: 0.35),
+                              width: 1,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.system_update_alt_rounded,
+                                size: 14,
+                                color: cs.primary,
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                '更新 v${updateState.release!.version}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: cs.primary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
               _SettingsPill(
                 settingsKey: _settingsKey,
                 onToggleFocusMode: _toggleFocusMode,

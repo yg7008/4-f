@@ -1,15 +1,19 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'dart:ui' as ui;
 import '../providers/app_icon_badge_provider.dart';
 import '../providers/overdue_popup_provider.dart';
 import '../providers/show_completed_provider.dart';
 import '../providers/task_provider.dart';
 import '../providers/theme_provider.dart';
+import '../providers/windows_update_provider.dart';
 import '../services/notification_service.dart';
 import 'app_dialog.dart';
+import 'windows_update_dialog.dart';
 
 const Color _macDanger = Color(0xFFFF4D57);
 
@@ -699,7 +703,124 @@ class _DesktopSettingsFlyoutState extends ConsumerState<_DesktopSettingsFlyout>
             ],
           ),
         ),
+        if (!kIsWeb && Platform.isWindows) ...[
+          const SizedBox(height: 12),
+          _buildWindowsUpdateTile(theme, colorScheme),
+        ],
       ],
+    );
+  }
+
+  Widget _buildWindowsUpdateTile(ThemeData theme, ColorScheme colorScheme) {
+    final updateState = ref.watch(windowsUpdateProvider);
+    final notifier = ref.read(windowsUpdateProvider.notifier);
+    final hasUpdate =
+        updateState.hasAvailableUpdate && updateState.release != null;
+    final isChecking = updateState.status == WindowsUpdateStatus.checking;
+
+    String title = '检查更新';
+    String subtitle = '从 GitHub Releases 检查 Windows 新版本';
+    if (isChecking) {
+      title = '正在检查更新...';
+      subtitle = '正在连接 GitHub Releases';
+    } else if (hasUpdate) {
+      title = '发现新版本 v${updateState.release!.version}';
+      subtitle = '点击查看更新日志并一键更新';
+    } else if (updateState.status == WindowsUpdateStatus.upToDate) {
+      title = '已是最新版本';
+      subtitle = '当前版本 v${updateState.currentVersion}，点击重新检查';
+    } else if (updateState.status == WindowsUpdateStatus.error) {
+      title = '检查更新失败';
+      subtitle = updateState.errorMessage ?? '请检查网络后重试';
+    }
+
+    return GestureDetector(
+      onTap: isChecking
+          ? null
+          : () async {
+              final navigator = Navigator.of(context);
+              final rootContext = Navigator.of(
+                context,
+                rootNavigator: true,
+              ).context;
+              if (hasUpdate) {
+                navigator.pop();
+                showWindowsUpdateDialog(rootContext);
+                return;
+              }
+              await notifier.checkForUpdates(silent: false);
+              if (!mounted) return;
+              final next = ref.read(windowsUpdateProvider);
+              if (next.hasAvailableUpdate &&
+                  next.release != null &&
+                  rootContext.mounted) {
+                navigator.pop();
+                showWindowsUpdateDialog(rootContext);
+              }
+            },
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: _glassTile(colorScheme).copyWith(
+          border: Border.all(
+            color: hasUpdate
+                ? colorScheme.primary.withValues(alpha: 0.45)
+                : _ink(colorScheme, dark: 0.10, light: 0.18),
+            width: hasUpdate ? 1 : 0.5,
+          ),
+        ),
+        child: Row(
+          children: [
+            if (isChecking)
+              SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: colorScheme.primary,
+                ),
+              )
+            else
+              Icon(
+                hasUpdate
+                    ? Icons.system_update_alt_rounded
+                    : Icons.refresh_rounded,
+                size: 18,
+                color: hasUpdate
+                    ? colorScheme.primary
+                    : _ink(colorScheme, dark: 0.72, light: 0.80),
+              ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: hasUpdate
+                          ? colorScheme.primary
+                          : _ink(colorScheme, dark: 0.92, light: 0.92),
+                      fontSize: 13.5,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: _ink(colorScheme, dark: 0.45, light: 0.62),
+                      fontSize: 11.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

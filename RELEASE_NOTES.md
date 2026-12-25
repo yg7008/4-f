@@ -1,3 +1,16 @@
+## Focus for Windows v3.2.0
+
+### What's New
+
+- Added built-in Windows one-click auto-updater (silent background check, top-bar update pill, manual check in About panel)
+- In-app installer download with progress bar, SHA-256 verification, and silent Inno Setup upgrade + auto-restart
+- Added Snooze, Ignore Version, and browser fallback download options
+
+### Downloads
+
+- `Focus-windows-3.2.0-x64-setup.exe` (Windows x64 installer, recommended for future one-click updates)
+- `Focus-windows-3.2.0-x64-portable.zip` (Windows x64 portable archive)
+
 ## Focus for Windows v3.1.0
 
 ### What's New
