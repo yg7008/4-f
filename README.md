@@ -1,304 +1,112 @@
 <h1 align="center">
-  <img src="https://github.com/user-attachments/assets/0b26465a-9712-4286-b796-68aac70ef7d1" alt="Focus app icon offline task manager" width="128" height="128"/>
+  <img src="assets/images/512x512_logo.png" alt="Focus 图标" width="112" height="112"/>
   <br>
-  Focus
-  <a href="https://github.com/Appaxaap/Focus/releases/latest">
-    <img alt="GitHub Release" src="https://img.shields.io/github/v/release/Appaxaap/Focus?style=flat&color=D1BCFF&labelColor=202124"/>
-  </a>
-  <a href="https://buymeacoffee.com/bxmbshr">
-    <img alt="Support development" src="https://img.shields.io/badge/Support-D1BCFF?style=flat&labelColor=202124"/>
-  </a>
+  Focus（四象限桌面任务管理）
 </h1>
 
-<p align="center"><strong>Offline task manager built on the Eisenhower Matrix</strong></p>
-<p align="center"><i>A privacy focused Android and Windows productivity app made with Flutter</i></p>
+<p align="center"><strong>基于艾森豪威尔四象限法则的离线任务管理工具</strong></p>
+<p align="center"><i>专注 Windows 桌面端高效体验 · 完全离线 · 数据本地存储 · 基于 Flutter 构建</i></p>
 
 <div align="center">
-  <img src="https://img.shields.io/badge/Platform-Android-D1BCFF?style=flat&logo=android&labelColor=202124">
-  <img src="https://img.shields.io/badge/Platform-Windows-D1BCFF?style=flat&logo=windows&labelColor=202124">
-  <img src="https://img.shields.io/badge/Platform-Linux-D1BCFF?style=flat&logo=linux&labelColor=202124">
-  <img src="https://img.shields.io/badge/Framework-Flutter-D1BCFF?style=flat&logo=flutter&labelColor=202124">
-  <img src="https://img.shields.io/badge/License-GPL_v3.0-D1BCFF?style=flat&labelColor=202124">
-  <img src="https://img.shields.io/github/downloads/Appaxaap/Focus/total?style=flat&color=D1BCFF&label=Downloads&labelColor=202124">
+  <a href="https://github.com/yg7008/4-f/releases/latest">
+    <img alt="GitHub Release" src="https://img.shields.io/github/v/release/yg7008/4-f?style=flat&color=D1BCFF&labelColor=202124"/>
+  </a>
+  <a href="https://github.com/yg7008/4-f/releases">
+    <img alt="Downloads" src="https://img.shields.io/github/downloads/yg7008/4-f/total?style=flat&color=D1BCFF&label=Downloads&labelColor=202124"/>
+  </a>
+  <img src="https://img.shields.io/badge/Platform-Windows-D1BCFF?style=flat&logo=windows&labelColor=202124"/>
+  <img src="https://img.shields.io/badge/Flutter-3.35.2-D1BCFF?style=flat&logo=flutter&labelColor=202124"/>
+  <img src="https://img.shields.io/badge/License-GPL_v3.0-D1BCFF?style=flat&labelColor=202124"/>
 </div>
 
 ---
 
-![Focus offline Eisenhower Matrix task planner](https://github.com/user-attachments/assets/2ced335e-9bc7-45b2-8022-dd3079a7c77a)
+## 下载与安装（Windows）
+
+前往 [GitHub Releases](https://github.com/yg7008/4-f/releases/latest) 下载最新版本：
+
+- **安装版（推荐）**：`Focus-windows-<版本号>-x64-setup.exe`
+  - 支持当前用户免管理员权限安装，自动创建开始菜单与可选桌面快捷方式。
+- **便携免安装版**：`Focus-windows-<版本号>-x64-portable.zip`
+  - 解压后直接运行目录中的 `focus.exe` 即可使用。
+- 所有发行包均附带对应的 `.sha256` 校验文件。
 
 ---
 
-> [!NOTE]
-> Some Android APKs in this release are **test versions** and may contain bugs or minor issues. If you experience any problems, please try downloading and installing a **lower version**.
+## 核心特性
 
-## About Focus
+### 艾森豪威尔四象限管理
 
-Focus is an **offline task manager for Android** built around the **Eisenhower Matrix productivity method**.
+| | 重要 | 不重要 |
+|---|---|---|
+| **紧急** | 立即去做（Do First） | 委派他人（Delegate） |
+| **不紧急** | 计划安排（Schedule） | 尽量减少（Eliminate） |
 
-Unlike most task and todo apps, Focus does not require accounts, cloud sync, subscriptions, or internet access. All data is stored locally on your device.
+### Windows 桌面端体验
 
-This makes Focus ideal for users who want a **simple, fast, and privacy respecting productivity app**.
-
-### Key principles
-
-- Fully offline task planning  
-- Local only data storage  
-- No analytics or tracking  
-- No ads or subscriptions  
-- Minimal and distraction free UI  
-
-Focus is designed for intentional work and long term clarity.
+- **四象限桌面布局优化**：专为大屏与键盘操作设计的四象限视图、二级视图与侧边任务抽屉，支持象限自定义与拖拽移动任务。
+- **逾期桌面弹窗提醒**：任务逾期时弹出桌面提醒窗口，配合系统原生通知，避免重要待办遗漏。
+- **任务附件与图片支持**：支持为任务添加、预览图片及文件附件，方便记录上下文信息。
+- **快速任务解析与命令面板**：支持快速输入解析任务，随时通过全局快捷键唤起命令面板。
+- **专注模式（Focus Mode）**：按象限聚焦当前要事，减少视觉干扰。
+- **系统托盘与后台常驻**：支持最小化/关闭到系统托盘，在托盘菜单快速新建任务、唤起主界面或打开命令面板。
+- **完全离线与隐私优先**：无需账号、无云端强制同步、无追踪与广告，全部数据通过 Hive 存储在本地设备。
 
 ---
 
-## Eisenhower Matrix Task Management
+## Windows 快捷键
 
-The Eisenhower Matrix is a proven productivity framework that helps prioritize tasks based on urgency and importance.
-
-|                    | Important       | Not Important |
-|--------------------|-----------------|---------------|
-| Urgent             | Do First        | Delegate      |
-| Not Urgent         | Schedule        | Eliminate     |
-
-Focus visualizes this matrix directly, allowing you to quickly decide what deserves attention and what does not.
-
-This approach helps reduce cognitive overload and improve daily decision making.
-
----
-
-## Features
-
-- Eisenhower Matrix based task organization  
-- Offline first Android task manager  
-- Local NoSQL storage using Hive  
-- Smart default due dates for each quadrant  
-- Swipe gestures to complete or delete tasks  
-- Haptic feedback for interactions  
-- Light and dark theme support  
-- List view and card view layouts  
-- No account or onboarding required  
+| 快捷键 | 功能 |
+|---|---|
+| `Ctrl + K` | 全局唤起命令面板（窗口未聚焦时也可用） |
+| `Ctrl + N` | 新建任务 |
+| `Ctrl + F` | 切换专注模式 |
+| `Ctrl + H` | 显示 / 隐藏已完成任务 |
+| `Ctrl + ,` | 打开设置 |
+| `Ctrl + /` 或 `F1` | 查看快捷键帮助 |
+| `1` `2` `3` `4` | 快速切换对应四象限 |
 
 ---
 
-## Release Track Convention
+## 技术栈
 
-- Android tags: `android-x.y.z` (example: `android-2.2.4`)
-- Windows tags: `windows-x.y.z` (example: `windows-3.0.0`)
-- Android APK naming is kept consistent:
-  - `Focus-android-x.y.z-universal.apk`
-  - `Focus-android-x.y.z-arm64-v8a.apk`
-  - `Focus-android-x.y.z-armeabi-v7a.apk`
-- Split APK version codes are ABI-specific:
-  - universal APKs keep the base build number from `pubspec.yaml`
-  - `arm64-v8a` APKs add the ABI offset, so `2.2.4+12` becomes `versionCode=2012`
-- Android manifest SDK values come from the pinned Flutter SDK used for the build, so matching release output requires building with the same Flutter version as the release workflow
+- **UI 框架**：Flutter `3.35.2`
+- **状态管理**：Riverpod
+- **本地存储**：Hive
+- **桌面集成**：`window_manager`、`tray_manager`、`hotkey_manager`、`flutter_local_notifications`
 
 ---
 
-## Windows Features
+## 本地构建与自动发版
 
-- Native desktop layout optimized for keyboard and large screens  
-- Light, dark, and AMOLED theme adaptation across desktop screens  
-- Custom desktop settings flyout aligned with home screen styling  
-- Draggable custom title area with custom window controls  
-- Responsive desktop task edit UI for compact and wide window sizes  
-- Unified custom dialog style across desktop actions and confirmations  
-
-### Desktop Productivity
-
-- Full Eisenhower Matrix workflow on desktop (`Do First`, `Schedule`, `Delegate`, `Eliminate`)  
-- Focus Mode for distraction-free execution by active quadrant  
-- Desktop insights panel (done/open/late counters + productivity progress)  
-- Quick task creation and editing from home and command palette  
-- Show/hide completed tasks and fast quadrant switching  
-
-### Tray and Background Workflow
-
-- System tray integration on Windows  
-- Tray menu actions:
-  - Show app
-  - Quick add task
-  - Open command palette
-  - Quit
-- Minimize/close to tray behavior for background workflow continuity  
-
-### Keyboard-first Flow
-
-- Global hotkey `Ctrl + K` opens command palette even when app is unfocused  
-- In-app shortcut system for major desktop actions  
-- Keyboard shortcut help dialog available in app  
-- Command palette supports:
-  - New task
-  - Toggle focus mode
-  - Toggle show completed
-  - Open settings
-  - Show shortcuts
-  - Task search and open
-
-### Notifications on Windows
-
-- Native Windows reminder notifications for scheduled tasks  
-- Notification action buttons:
-  - **Mark done**
-  - **Open task**
-- Notification handling integrated with desktop task state updates  
-
-### Windows Keyboard Shortcuts
-
-| Shortcut | Action |
-|----------|--------|
-| `Ctrl + K` | Open Command Palette |
-| `Ctrl + N` | New task |
-| `Ctrl + F` | Toggle Focus Mode |
-| `Ctrl + H` | Toggle Show Completed |
-| `Ctrl + ,` | Open Settings |
-| `Ctrl + /` or `F1` | Show keyboard shortcuts |
-| `1` `2` `3` `4` | Select Eisenhower quadrant |
-
-### Current Windows Behavior
-
-- Windows build runs in a single main window  
-- Task editing opens in-app (multi-window editing is intentionally removed)  
-
----
-
-## Comparison With Typical Task Apps
-
-| Feature           | Focus                     | Typical Todo Apps |
-|-------------------|---------------------------|-------------------|
-| Offline usage     | Yes                       | Often limited     |
-| Data storage      | Local only                | Cloud based       |
-| Privacy           | No tracking               | Analytics common  |
-| Cost              | Free                      | Freemium          |
-| Complexity        | Minimal                   | Feature heavy     |
-
-Focus prioritizes reliability and simplicity over feature bloat.
-
----
-
-## Who This App Is For
-
-- Developers and solo founders  
-- Students and researchers  
-- Deep work practitioners  
-- Users who prefer offline productivity tools  
-- Anyone looking for a private task manager  
-
-If you believe productivity is about focus rather than constant activity, Focus is built for you.
-
----
-
-## Screenshots
-
-<p align="center">
-  <img src="https://github.com/user-attachments/assets/3129b7de-d6ca-48e6-b454-bb8bad2c2fa0" width="220" />
-  <img src="https://github.com/user-attachments/assets/f7f7dafe-1a88-409e-a995-7ed660792815" width="220" />
-  <img src="https://github.com/user-attachments/assets/cc7aeac3-c5fa-408b-92fd-8090979237d8" width="220" />
-</p>
-<p align="center">
-  <img src="https://github.com/user-attachments/assets/d1498880-d459-4cf6-ad9e-f2718bce4964" width="220" />
-  <img src="https://github.com/user-attachments/assets/00189dab-eeec-453f-be9c-dd5b56640673" width="220" />
-  <img src="https://github.com/user-attachments/assets/fb49fadb-2e0d-48f0-b325-707cfd49e97c" width="220" />
-</p>
-
----
-
-## Technology Stack
-
-- Flutter for cross platform UI  
-- Hive for offline local storage  
-- Riverpod for state management  
-- Material You for adaptive theming  
-
----
-
-
-## Support Development
-
-Focus is developed independently and will always remain offline first and privacy focused.
-
-If you want to support continued development of ethical productivity tools, you can do so here:  
-https://buymeacoffee.com/bxmbshr
-
----
-
-## Community and Feedback
-
-- Telegram community: https://t.me/+Cpyd0Us0sisxOWE1  
-- Bug reports and feature requests: https://github.com/Appaxaap/Focus/issues  
-- Product Hunt page: https://www.producthunt.com/posts/focus-10  
-
----
-
-## License
-
-Focus is open source software licensed under GPL v3.0.  
-See the LICENSE file for details.
-
----
-
-## Linux (AppImage) — Troubleshooting
-
-If you run the AppImage and see an error like:
-
-```
-/tmp/.mount_focus.MjCbpJ/focus: error while loading shared libraries: libkeybinder-3.0.so.0: cannot open shared object file: No such file or directory
-```
-
-This means a required system library is missing on your distribution. To fix, install the package that provides the missing shared library on your system (examples below). After installing the packages, re-run the AppImage.
-
-Quick copy-paste for common distros (pick the one matching your system):
-
-Debian / Ubuntu / Mint
+### 本地构建 Windows Release
 
 ```bash
-sudo apt update
-sudo apt install libkeybinder-3.0-0 libgdk-pixbuf2.0-0 libgtk-3-0 libnotify4
+flutter pub get
+flutter build windows --release --build-name=3.1.0 --build-number=1
 ```
 
-Fedora
+构建产物位于 `build/windows/x64/runner/Release/`。
 
-```bash
-sudo dnf install keybinder3 gdk-pixbuf2 gtk3 libnotify
-```
+### 自动发版（GitHub Actions）
 
-Arch / Manjaro
+本仓库已配置 Windows 自动发布流水线（[windows-release.yml](.github/workflows/windows-release.yml)）：
 
-```bash
-sudo pacman -S libkeybinder3 libayatana-appindicator appmenu-gtk-module gdk-pixbuf2 gtk3 libnotify
-```
+1. 更新 [RELEASE_NOTES_WINDOWS.md](RELEASE_NOTES_WINDOWS.md) 中的更新日志并提交到 `main`。
+2. 创建并推送 `vX.Y.Z`（或 `windows-X.Y.Z`）标签：
+   ```bash
+   git tag -a v3.1.0 -m "Focus Windows v3.1.0"
+   git push origin v3.1.0
+   ```
+3. GitHub Actions 会自动在 `windows-latest` 上编译、打包安装版 `.exe` 与便携版 `.zip`（含 `.sha256`）并发布到 GitHub Releases。
 
-Debian / Ubuntu / Mint
+---
 
-```bash
-sudo apt update
-sudo apt install libkeybinder-3.0-0 libgdk-pixbuf2.0-0 libgtk-3-0 libnotify4
-```
+## 问题反馈
 
-Fedora
+如有 Bug 或功能建议，欢迎提交 [GitHub Issues](https://github.com/yg7008/4-f/issues)。
 
-```bash
-sudo dnf install keybinder3 gdk-pixbuf2 gtk3 libnotify
-```
+## 开源协议与致谢
 
-Arch / Manjaro
-
-```bash
-sudo pacman -S libkeybinder3 libayatana-appindicator appmenu-gtk-module gdk-pixbuf2 gtk3 libnotify
-```
-
-If package names differ on your distribution, search which package provides the missing library (for example `dnf provides "*/libkeybinder-3.0.so.0"`, `apt-file search libkeybinder-3.0.so.0`, or `pacman -Fs libkeybinder-3.0.so.0`).
-
-You can inspect the AppImage to list missing shared libraries:
-
-```bash
-# extract the AppImage (creates squashfs-root/)
-./Focus.AppImage --appimage-extract
-# inspect the main binary and check for "not found" entries
-ldd squashfs-root/usr/bin/focus | grep "not found\|keybinder"
-```
-
-
-
-> What is important is seldom urgent, and what is urgent is seldom important.  
-> Dwight D. Eisenhower
+- 本项目基于 [Appaxaap/Focus](https://github.com/Appaxaap/Focus) 进行桌面端定制与增强。
+- 遵循 **GPL v3.0** 开源协议，详见 [LICENSE](LICENSE)。
