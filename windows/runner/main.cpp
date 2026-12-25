@@ -13,8 +13,11 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
       ::CreateMutexW(nullptr, TRUE, L"Local\\FocusEisenhowerSingleInstanceMutex");
   if (single_instance_mutex != nullptr &&
       ::GetLastError() == ERROR_ALREADY_EXISTS) {
+    static constexpr wchar_t kLocalizedWindowTitle[] = {
+        0x56DB, 0x8C61, 0x9650, L' ', 0x00B7, L' ',
+        L'F',   L'o',   L'c',   L'u', L's',   L'\0'};
     HWND existing = ::FindWindowW(
-        L"FLUTTER_RUNNER_WINDOW", L"\u56DB\u8C61\u9650 \u00B7 Focus");
+        L"FLUTTER_RUNNER_WINDOW", kLocalizedWindowTitle);
     if (existing == nullptr) {
       existing = ::FindWindowW(L"FLUTTER_RUNNER_WINDOW", L"focus");
     }
