@@ -1,12 +1,13 @@
-## Focus for Windows v3.2.1
+## Focus for Windows v3.2.2
 
 ### 本次更新内容
 
+- **自动适配 Windows 系统代理与 TLS 重试**：修复国内/代理环境下应用内检查更新偶发 `HandshakeException` 的问题，自动识别 Windows 系统代理与本机代理端口兜底，下载更稳。
 - **清理设置面板**：移除「逾期桌面弹窗提醒」下方遗留的「测试桌面通知」调试按钮。
 - **优化静默覆盖更新体验**：静默更新自动指定当前用户模式（免弹窗确认），并在覆盖安装完成后自动重新启动新版 Focus。
 
 ### 下载说明
 
-- **安装版（推荐）**：`Focus-windows-3.2.1-x64-setup.exe`
-- **便携版**：`Focus-windows-3.2.1-x64-portable.zip`
+- **安装版（推荐）**：`Focus-windows-3.2.2-x64-setup.exe`
+- **便携版**：`Focus-windows-3.2.2-x64-portable.zip`
 - 每个安装包均附带对应的 `.sha256` 校验文件。

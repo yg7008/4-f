@@ -255,25 +255,30 @@ class WindowsUpdateService {
   }
 
   Future<String> _fetchText(Uri uri, {required Duration timeout}) async {
-    final client = HttpClient()..connectionTimeout = timeout;
-    try {
-      final request = await client.getUrl(uri).timeout(timeout);
-      request.headers.set(HttpHeaders.userAgentHeader, 'Focus-Windows-Updater');
-      request.headers.set(
-        HttpHeaders.acceptHeader,
-        'application/vnd.github+json',
-      );
-      final response = await request.close().timeout(timeout);
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw HttpException(
-          '请求失败（HTTP ${response.statusCode}）',
-          uri: uri,
+    return _withNetworkRetry<String>((proxy) async {
+      final client = _createHttpClient(timeout: timeout, proxy: proxy);
+      try {
+        final request = await client.getUrl(uri).timeout(timeout);
+        request.headers.set(
+          HttpHeaders.userAgentHeader,
+          'Focus-Windows-Updater',
         );
+        request.headers.set(
+          HttpHeaders.acceptHeader,
+          'application/vnd.github+json',
+        );
+        final response = await request.close().timeout(timeout);
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          throw HttpException(
+            '请求失败（HTTP ${response.statusCode}）',
+            uri: uri,
+          );
+        }
+        return await response.transform(utf8.decoder).join().timeout(timeout);
+      } finally {
+        client.close(force: true);
       }
-      return await response.transform(utf8.decoder).join().timeout(timeout);
-    } finally {
-      client.close(force: true);
-    }
+    });
   }
 
   Future<void> _downloadFile(
@@ -281,38 +286,158 @@ class WindowsUpdateService {
     File destination, {
     void Function(int receivedBytes, int totalBytes)? onProgress,
   }) async {
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 20);
-    try {
-      final request = await client
-          .getUrl(uri)
-          .timeout(const Duration(seconds: 20));
-      request.headers.set(HttpHeaders.userAgentHeader, 'Focus-Windows-Updater');
-      final response = await request.close().timeout(
-        const Duration(seconds: 30),
+    await _withNetworkRetry<void>((proxy) async {
+      final client = _createHttpClient(
+        timeout: const Duration(seconds: 20),
+        proxy: proxy,
       );
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw HttpException(
-          '下载失败（HTTP ${response.statusCode}）',
-          uri: uri,
-        );
-      }
-
-      final totalBytes = response.contentLength;
-      var receivedBytes = 0;
-      final sink = destination.openWrite();
       try {
-        await for (final chunk in response) {
-          sink.add(chunk);
-          receivedBytes += chunk.length;
-          onProgress?.call(receivedBytes, totalBytes);
+        final request = await client
+            .getUrl(uri)
+            .timeout(const Duration(seconds: 20));
+        request.headers.set(
+          HttpHeaders.userAgentHeader,
+          'Focus-Windows-Updater',
+        );
+        final response = await request.close().timeout(
+          const Duration(seconds: 30),
+        );
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          throw HttpException(
+            '下载失败（HTTP ${response.statusCode}）',
+            uri: uri,
+          );
         }
-        await sink.flush();
+
+        final totalBytes = response.contentLength;
+        var receivedBytes = 0;
+        final sink = destination.openWrite();
+        try {
+          await for (final chunk in response) {
+            sink.add(chunk);
+            receivedBytes += chunk.length;
+            onProgress?.call(receivedBytes, totalBytes);
+          }
+          await sink.flush();
+        } finally {
+          await sink.close();
+        }
       } finally {
-        await sink.close();
+        client.close(force: true);
       }
-    } finally {
-      client.close(force: true);
+    });
+  }
+
+  HttpClient _createHttpClient({
+    required Duration timeout,
+    String? proxy,
+  }) {
+    final client = HttpClient()..connectionTimeout = timeout;
+    if (proxy != null && proxy.isNotEmpty) {
+      client.findProxy = (_) => 'PROXY $proxy; DIRECT';
+    }
+    return client;
+  }
+
+  /// Tries enabled Windows system proxy (or env proxy) first, then direct
+  /// connection, and finally falls back to a configured local ProxyServer if
+  /// direct TLS handshake fails.
+  Future<T> _withNetworkRetry<T>(Future<T> Function(String? proxy) action) async {
+    final candidates = await _resolveProxyCandidates();
+    Object? lastError;
+    for (final proxy in candidates) {
+      try {
+        return await action(proxy);
+      } catch (e) {
+        lastError = e;
+      }
+    }
+    throw lastError ?? StateError('网络请求失败');
+  }
+
+  Future<List<String?>> _resolveProxyCandidates() async {
+    final candidates = <String?>[];
+    void addUnique(String? value) {
+      if (!candidates.contains(value)) {
+        candidates.add(value);
+      }
+    }
+
+    final envProxy =
+        Platform.environment['HTTPS_PROXY'] ??
+        Platform.environment['https_proxy'] ??
+        Platform.environment['HTTP_PROXY'] ??
+        Platform.environment['http_proxy'];
+    if (envProxy != null && envProxy.trim().isNotEmpty) {
+      addUnique(_normalizeProxyHostPort(envProxy));
+    }
+
+    final winProxy = await _readWindowsSystemProxy();
+    if (winProxy.enabled && winProxy.server != null) {
+      addUnique(winProxy.server);
+    }
+
+    // Direct connection attempt
+    addUnique(null);
+
+    // Fallback: if Windows has a configured ProxyServer (e.g. Clash on
+    // 127.0.0.1:7897) even when system proxy toggle is off, try it when direct
+    // TLS handshake fails.
+    if (!winProxy.enabled && winProxy.server != null) {
+      addUnique(winProxy.server);
+    }
+
+    return candidates;
+  }
+
+  static String? _normalizeProxyHostPort(String raw) {
+    var value = raw.trim();
+    if (value.isEmpty) return null;
+    if (value.contains(';')) {
+      for (final part in value.split(';')) {
+        final trimmed = part.trim();
+        if (trimmed.toLowerCase().startsWith('https=')) {
+          value = trimmed.substring(6).trim();
+          break;
+        }
+        if (trimmed.toLowerCase().startsWith('http=')) {
+          value = trimmed.substring(5).trim();
+        }
+      }
+    }
+    value = value
+        .replaceFirst(RegExp(r'^https?://', caseSensitive: false), '')
+        .replaceAll(RegExp(r'/$'), '')
+        .trim();
+    return value.isEmpty ? null : value;
+  }
+
+  Future<({bool enabled, String? server})> _readWindowsSystemProxy() async {
+    if (!Platform.isWindows) return (enabled: false, server: null);
+    try {
+      final result = await Process.run(
+        'reg',
+        const [
+          'query',
+          r'HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings',
+        ],
+      ).timeout(const Duration(seconds: 3));
+      if (result.exitCode != 0) return (enabled: false, server: null);
+      final output = result.stdout.toString();
+      final enableMatch = RegExp(
+        r'ProxyEnable\s+REG_DWORD\s+0x([0-9a-fA-F]+)',
+      ).firstMatch(output);
+      final enabled =
+          enableMatch != null && int.tryParse(enableMatch.group(1)!, radix: 16) == 1;
+      final serverMatch = RegExp(
+        r'ProxyServer\s+REG_SZ\s+(.+)',
+      ).firstMatch(output);
+      final server = serverMatch != null
+          ? _normalizeProxyHostPort(serverMatch.group(1)!)
+          : null;
+      return (enabled: enabled, server: server);
+    } catch (_) {
+      return (enabled: false, server: null);
     }
   }
 

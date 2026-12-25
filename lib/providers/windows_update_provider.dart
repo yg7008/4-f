@@ -200,6 +200,9 @@ class WindowsUpdateNotifier extends StateNotifier<WindowsUpdateState> {
 
   String _friendlyError(Object error) {
     final msg = error.toString();
+    if (msg.contains('HandshakeException')) {
+      return '连接 GitHub TLS 握手失败（可能受网络环境影响），请稍后重试或检查代理设置。';
+    }
     if (msg.contains('SocketException') || msg.contains('TimeoutException')) {
       return '网络连接 GitHub 失败，请检查网络后重试，或直接打开浏览器下载。';
     }

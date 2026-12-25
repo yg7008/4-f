@@ -1,3 +1,15 @@
+## Focus for Windows v3.2.2
+
+### Fixes & Improvements
+
+- Auto-detect Windows system proxy & fallback local proxy in updater to prevent `HandshakeException` when checking/downloading updates
+- Includes v3.2.1 cleanup (removed leftover test notification button & silent auto-relaunch upgrade)
+
+### Downloads
+
+- `Focus-windows-3.2.2-x64-setup.exe`
+- `Focus-windows-3.2.2-x64-portable.zip`
+
 ## Focus for Windows v3.2.1
 
 ### Fixes & Improvements
