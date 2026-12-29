@@ -388,4 +388,29 @@ const sections = computed<ScheduleSection[]>(() => {
   color: var(--danger);
   background: var(--danger-soft);
 }
+
+@media (max-width: 640px) {
+  .schedule-wrap {
+    padding: 12px;
+  }
+  .schedule-header {
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .schedule-title {
+    font-size: 18px;
+  }
+  .schedule-section {
+    padding: 12px;
+  }
+  .schedule-item {
+    flex-wrap: wrap;
+    gap: 8px 10px;
+    padding: 10px;
+  }
+  .item-actions {
+    margin-left: auto;
+  }
+}
 </style>

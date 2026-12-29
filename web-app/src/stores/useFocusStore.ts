@@ -42,6 +42,7 @@ const isReady = ref(false)
 
 const activeView = ref<ActiveView>('matrix')
 const focusQuadrant = ref<QuadrantKey>('urgentImportant')
+const mobileMatrixQuadrant = ref<QuadrantKey | null>(null)
 const selectedTaskId = ref<string | null>(null)
 const searchQuery = ref('')
 
@@ -508,6 +509,7 @@ export function useFocusStore() {
     isReady,
     activeView,
     focusQuadrant,
+    mobileMatrixQuadrant,
     selectedTaskId,
     selectedTask,
     searchQuery,

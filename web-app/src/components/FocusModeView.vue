@@ -555,4 +555,39 @@ onUnmounted(() => {
     grid-template-columns: 1fr;
   }
 }
+
+@media (max-width: 640px) {
+  .focus-wrap {
+    padding: 12px;
+    gap: 14px;
+  }
+  .quadrant-switcher {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .q-switch-btn {
+    justify-content: center;
+    padding: 0 8px;
+    font-size: 12px;
+  }
+  .q-switch-btn kbd {
+    display: none;
+  }
+  .ring-wrap {
+    width: 184px;
+    height: 184px;
+  }
+  .timer-digits {
+    font-size: 32px;
+  }
+  .timer-card,
+  .focus-tasks-card {
+    padding: 16px;
+  }
+  .ft-header {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+}
 </style>

@@ -29,6 +29,13 @@ const titleDraft = ref('')
 const quadrantTitle = computed(() => store.settings.value.quadrantNames[props.meta.key])
 const quadrantTasks = computed(() => store.tasksByQuadrant(props.meta.key))
 const activeCount = computed(() => quadrantTasks.value.filter((t) => !t.isCompleted).length)
+const isLowPriority = computed(() => props.meta.key === 'notUrgentNotImportant')
+
+const placeholderText = computed(() =>
+  props.meta.key === 'urgentImportant'
+    ? '添加任务（支持「明天 18:00 评审」）'
+    : '添加任务…',
+)
 
 const parsedPreview = computed(() => {
   if (!quickInput.value.trim()) return null
@@ -89,7 +96,10 @@ function focusThisQuadrant(): void {
 <template>
   <section
     class="quadrant-card"
-    :class="{ 'drag-over': isDragOver }"
+    :class="{
+      'drag-over': isDragOver,
+      'is-low-priority': isLowPriority,
+    }"
     :style="{ '--q-color': meta.color, '--q-rgb': meta.rgb }"
     @dragover="onDragOver"
     @dragleave="onDragLeave"
@@ -97,7 +107,7 @@ function focusThisQuadrant(): void {
   >
     <header class="card-header">
       <div class="header-left">
-        <span class="q-badge">{{ meta.shortTag }}</span>
+        <span class="q-dot" />
         <div class="title-wrap">
           <input
             v-if="editingTitle"
@@ -111,12 +121,12 @@ function focusThisQuadrant(): void {
           <h2 v-else class="q-title" title="双击自定义象限名称" @dblclick="startEditTitle">
             {{ quadrantTitle }}
           </h2>
-          <span class="q-hint">{{ meta.actionHint }}</span>
+          <span class="q-count">{{ activeCount }}</span>
         </div>
       </div>
 
       <div class="header-right">
-        <span class="count-pill">{{ activeCount }}</span>
+        <span class="q-hint">{{ meta.actionHint }}</span>
         <button class="mini-btn" title="重命名象限" @click="startEditTitle">
           <Pencil :size="13" />
         </button>
@@ -127,12 +137,12 @@ function focusThisQuadrant(): void {
     </header>
 
     <form class="quick-add" @submit.prevent="submitQuickTask">
-      <Plus :size="15" class="quick-icon" />
+      <Plus :size="14" class="quick-icon" />
       <input
         v-model="quickInput"
         type="text"
         class="quick-input"
-        placeholder="快速添加（如：明天 18:00 提交方案）"
+        :placeholder="placeholderText"
       />
       <span v-if="parsedPreview" class="date-preview">
         <CalendarClock :size="11" />
@@ -142,7 +152,7 @@ function focusThisQuadrant(): void {
 
     <div class="task-list">
       <div v-if="quadrantTasks.length === 0" class="empty-state">
-        暂无待办，可直接输入添加或拖拽任务至此
+        暂无待办
       </div>
 
       <article
@@ -164,7 +174,7 @@ function focusThisQuadrant(): void {
           :title="task.isCompleted ? '标记为未完成' : '标记为已完成'"
           @click.stop="store.toggleTaskComplete(task.id)"
         >
-          <Check v-if="task.isCompleted" :size="12" :stroke-width="3" />
+          <Check v-if="task.isCompleted" :size="11" :stroke-width="3" />
         </button>
 
         <div class="task-body">
@@ -175,21 +185,21 @@ function focusThisQuadrant(): void {
           >
             <span
               v-if="task.dueDate"
-              class="meta-chip"
+              class="meta-inline"
               :class="{ overdue: isTaskOverdue(task.dueDate, task.isCompleted) }"
             >
               <CalendarClock :size="11" />
               {{ formatDueDate(task.dueDate) }}
             </span>
-            <span v-if="task.notes" class="meta-chip" title="包含备注">
+            <span v-if="task.notes" class="meta-inline" title="包含备注">
               <FileText :size="11" />
               备注
             </span>
-            <span v-if="task.imageIds.length" class="meta-chip" title="包含图片">
+            <span v-if="task.imageIds.length" class="meta-inline" title="包含图片">
               <ImageIcon :size="11" />
               {{ task.imageIds.length }}
             </span>
-            <span v-if="task.attachmentIds.length" class="meta-chip" title="包含附件">
+            <span v-if="task.attachmentIds.length" class="meta-inline" title="包含附件">
               <Paperclip :size="11" />
               {{ task.attachmentIds.length }}
             </span>
@@ -201,7 +211,7 @@ function focusThisQuadrant(): void {
           title="删除任务"
           @click.stop="store.deleteTask(task.id)"
         >
-          <Trash2 :size="14" />
+          <Trash2 :size="13" />
         </button>
       </article>
     </div>
@@ -210,21 +220,29 @@ function focusThisQuadrant(): void {
 
 <style scoped>
 .quadrant-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
   background: var(--bg-card);
-  backdrop-filter: blur(16px);
   border: 1px solid var(--border-subtle);
-  border-top: 3px solid var(--q-color);
-  border-radius: 16px;
+  border-radius: 14px;
   overflow: hidden;
-  transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.quadrant-card.is-low-priority {
+  opacity: 0.88;
+}
+
+.quadrant-card.is-low-priority:hover,
+.quadrant-card.is-low-priority:focus-within {
+  opacity: 1;
 }
 
 .quadrant-card.drag-over {
   border-color: var(--q-color);
-  box-shadow: 0 0 0 2px rgba(var(--q-rgb), 0.25), var(--shadow-md);
+  background: rgba(var(--q-rgb), 0.04);
 }
 
 .card-header {
@@ -232,40 +250,34 @@ function focusThisQuadrant(): void {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 13px 15px 10px;
+  padding: 12px 14px 8px;
 }
 
 .header-left {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   min-width: 0;
 }
 
-.q-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 3px 8px;
-  border-radius: 8px;
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--q-color);
-  background: rgba(var(--q-rgb), 0.14);
-  border: 1px solid rgba(var(--q-rgb), 0.3);
+.q-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--q-color);
   flex-shrink: 0;
 }
 
 .title-wrap {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: 7px;
   min-width: 0;
 }
 
 .q-title {
   margin: 0;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 650;
   white-space: nowrap;
   overflow: hidden;
@@ -273,21 +285,22 @@ function focusThisQuadrant(): void {
   cursor: text;
 }
 
+.q-count {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
 .title-input {
-  width: 150px;
+  width: 140px;
   padding: 2px 6px;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
   border-radius: 6px;
   background: var(--bg-input);
   border: 1px solid var(--q-color);
   outline: none;
-}
-
-.q-hint {
-  font-size: 12px;
-  color: var(--text-muted);
-  white-space: nowrap;
 }
 
 .header-right {
@@ -297,18 +310,11 @@ function focusThisQuadrant(): void {
   flex-shrink: 0;
 }
 
-.count-pill {
-  min-width: 24px;
-  height: 22px;
-  padding: 0 7px;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--q-color);
-  background: rgba(var(--q-rgb), 0.12);
+.q-hint {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-right: 4px;
+  white-space: nowrap;
 }
 
 .mini-btn {
@@ -319,34 +325,40 @@ function focusThisQuadrant(): void {
   align-items: center;
   justify-content: center;
   color: var(--text-muted);
+  opacity: 0.7;
   transition: all 0.14s ease;
 }
 
 .mini-btn:hover {
+  opacity: 1;
   background: var(--bg-pill-hover);
   color: var(--text-primary);
 }
 
 .quick-add {
-  margin: 0 12px 10px;
+  margin: 0 12px 6px;
   padding: 0 10px;
-  height: 36px;
+  height: 34px;
   display: flex;
   align-items: center;
   gap: 8px;
-  border-radius: 10px;
+  border-radius: 9px;
   background: var(--bg-input);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid transparent;
   transition: border-color 0.15s ease;
 }
 
 .quick-add:focus-within {
-  border-color: rgba(var(--q-rgb), 0.55);
+  border-color: rgba(var(--q-rgb), 0.45);
 }
 
 .quick-icon {
-  color: var(--q-color);
+  color: var(--text-muted);
   flex-shrink: 0;
+}
+
+.quick-add:focus-within .quick-icon {
+  color: var(--q-color);
 }
 
 .quick-input {
@@ -379,10 +391,9 @@ function focusThisQuadrant(): void {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 0 12px 12px;
+  padding: 2px 8px 10px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
 }
 
 .empty-state {
@@ -390,50 +401,44 @@ function focusThisQuadrant(): void {
   display: flex;
   align-items: center;
   justify-content: center;
-  text-align: center;
   font-size: 12.5px;
   color: var(--text-muted);
   padding: 24px 12px;
-  border: 1px dashed var(--border-subtle);
-  border-radius: 12px;
 }
 
 .task-row {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 9px 11px;
-  border-radius: 11px;
-  background: var(--bg-pill);
-  border: 1px solid transparent;
+  padding: 9px 8px;
+  border-radius: 9px;
+  border-bottom: 1px solid var(--border-hairline);
   cursor: pointer;
-  transition: all 0.14s ease;
+  transition: background-color 0.12s ease;
+}
+
+.task-row:last-child {
+  border-bottom-color: transparent;
 }
 
 .task-row:hover {
   background: var(--bg-card-hover);
-  border-color: var(--border-subtle);
 }
 
 .task-row.selected {
   background: rgba(var(--q-rgb), 0.1);
-  border-color: rgba(var(--q-rgb), 0.45);
-}
-
-.task-row.overdue {
-  border-left: 3px solid var(--danger);
 }
 
 .task-row.completed {
-  opacity: 0.56;
+  opacity: 0.48;
 }
 
 .check-btn {
   margin-top: 2px;
-  width: 18px;
-  height: 18px;
-  border-radius: 6px;
-  border: 1.5px solid var(--border-strong);
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(var(--q-rgb), 0.6);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -443,6 +448,7 @@ function focusThisQuadrant(): void {
 
 .check-btn:hover {
   border-color: var(--q-color);
+  background: rgba(var(--q-rgb), 0.12);
 }
 
 .check-btn.checked {
@@ -458,7 +464,7 @@ function focusThisQuadrant(): void {
 
 .task-title {
   font-size: 13.5px;
-  font-weight: 500;
+  font-weight: 450;
   line-height: 1.4;
   word-break: break-word;
 }
@@ -471,25 +477,22 @@ function focusThisQuadrant(): void {
 .task-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 5px;
+  align-items: center;
+  gap: 10px;
+  margin-top: 3px;
 }
 
-.meta-chip {
+.meta-inline {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  padding: 1px 6px;
-  border-radius: 6px;
-  font-size: 11px;
-  color: var(--text-secondary);
-  background: var(--bg-input);
+  font-size: 11.5px;
+  color: var(--text-muted);
 }
 
-.meta-chip.overdue {
+.meta-inline.overdue {
   color: var(--danger);
-  background: var(--danger-soft);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .delete-btn {
@@ -506,11 +509,33 @@ function focusThisQuadrant(): void {
 }
 
 .task-row:hover .delete-btn {
-  opacity: 1;
+  opacity: 0.85;
 }
 
 .delete-btn:hover {
+  opacity: 1;
   color: var(--danger);
   background: var(--danger-soft);
+}
+
+@media (hover: none), (max-width: 900px) {
+  .delete-btn {
+    opacity: 0.55;
+  }
+}
+
+@media (max-width: 480px) {
+  .card-header {
+    padding: 12px 12px 8px;
+  }
+  .q-hint {
+    display: none;
+  }
+  .quick-add {
+    margin: 0 10px 6px;
+  }
+  .task-list {
+    padding: 2px 6px 10px;
+  }
 }
 </style>

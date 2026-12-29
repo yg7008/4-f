@@ -173,4 +173,14 @@ function snoozeAll(): void {
   padding: 14px 18px;
   border-top: 1px solid var(--border-subtle);
 }
+
+@media (max-width: 480px) {
+  .overdue-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .overdue-actions {
+    align-self: flex-end;
+  }
+}
 </style>

@@ -340,4 +340,13 @@ async function toggleBrowserNotification(e: Event): Promise<void> {
   font-size: 12px;
   color: var(--danger);
 }
+
+@media (max-width: 480px) {
+  .q-name-grid {
+    grid-template-columns: 1fr;
+  }
+  .setting-row {
+    flex-wrap: wrap;
+  }
+}
 </style>

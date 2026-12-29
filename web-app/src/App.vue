@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
+import type { QuadrantKey } from '@/types/focus'
 import { QUADRANTS } from '@/types/focus'
 import { initFocusStore, useFocusStore } from '@/stores/useFocusStore'
 import TopBar from '@/components/TopBar.vue'
+import MobileTabBar from '@/components/MobileTabBar.vue'
 import MatrixView from '@/components/MatrixView.vue'
 import ScheduleView from '@/components/ScheduleView.vue'
 import FocusModeView from '@/components/FocusModeView.vue'
@@ -15,6 +17,12 @@ import ShortcutsModal from '@/components/ShortcutsModal.vue'
 
 const store = useFocusStore()
 const newTaskOpen = ref(false)
+const newTaskQuadrant = ref<QuadrantKey | null>(null)
+
+function openNewTask(quadrant: QuadrantKey | null = null): void {
+  newTaskQuadrant.value = quadrant
+  newTaskOpen.value = true
+}
 
 function isEditableElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
@@ -34,7 +42,7 @@ function handleKeydown(e: KeyboardEvent): void {
 
   if (mod && key === 'n') {
     e.preventDefault()
-    newTaskOpen.value = true
+    openNewTask(null)
     return
   }
 
@@ -69,6 +77,7 @@ function handleKeydown(e: KeyboardEvent): void {
     else if (store.shortcutsOpen.value) store.shortcutsOpen.value = false
     else if (store.overdueModalOpen.value) store.overdueModalOpen.value = false
     else if (store.selectedTaskId.value) store.selectedTaskId.value = null
+    else if (store.mobileMatrixQuadrant.value) store.mobileMatrixQuadrant.value = null
     return
   }
 
@@ -96,7 +105,7 @@ onUnmounted(() => {
 
 <template>
   <div class="app-shell">
-    <TopBar @new-task="newTaskOpen = true" />
+    <TopBar @new-task="openNewTask(null)" />
 
     <main class="app-main">
       <div v-if="!store.isReady.value" class="loading-state">
@@ -106,7 +115,7 @@ onUnmounted(() => {
         <MatrixView v-if="store.activeView.value === 'matrix'" />
         <ScheduleView
           v-else-if="store.activeView.value === 'schedule'"
-          @new-task="newTaskOpen = true"
+          @new-task="openNewTask(null)"
         />
         <FocusModeView v-else />
       </template>
@@ -114,8 +123,14 @@ onUnmounted(() => {
       <TaskDrawer />
     </main>
 
-    <NewTaskModal :open="newTaskOpen" @close="newTaskOpen = false" />
-    <CommandPalette @new-task="newTaskOpen = true" />
+    <MobileTabBar />
+
+    <NewTaskModal
+      :open="newTaskOpen"
+      :default-quadrant="newTaskQuadrant"
+      @close="newTaskOpen = false"
+    />
+    <CommandPalette @new-task="openNewTask(null)" />
     <SettingsModal />
     <OverdueModal />
     <ShortcutsModal />

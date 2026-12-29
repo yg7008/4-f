@@ -611,6 +611,22 @@ function openLightbox(media: StoredMedia): void {
     right: 0;
     bottom: 0;
     box-shadow: var(--shadow-lg);
+    z-index: 60;
+  }
+}
+
+@media (max-width: 680px) {
+  .drawer {
+    top: 0;
+    left: 0;
+    width: 100%;
+    border-left: none;
+  }
+}
+
+@media (max-width: 390px) {
+  .quadrant-grid {
+    grid-template-columns: 1fr;
   }
 }
 </style>

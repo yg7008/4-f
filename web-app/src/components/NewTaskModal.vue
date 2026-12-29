@@ -8,6 +8,7 @@ import { parseQuickTask } from '@/utils/quickTaskParser'
 
 const props = defineProps<{
   open: boolean
+  defaultQuadrant?: QuadrantKey | null
 }>()
 
 const emit = defineEmits<{
@@ -30,7 +31,9 @@ watch(
       title.value = ''
       notes.value = ''
       manualDue.value = ''
-      quadrant.value = store.activeView.value === 'focus' ? store.focusQuadrant.value : 'urgentImportant'
+      quadrant.value =
+        props.defaultQuadrant ??
+        (store.activeView.value === 'focus' ? store.focusQuadrant.value : 'urgentImportant')
     }
   },
 )
@@ -234,5 +237,11 @@ async function submit(): Promise<void> {
   gap: 10px;
   padding: 14px 18px;
   border-top: 1px solid var(--border-subtle);
+}
+
+@media (max-width: 440px) {
+  .q-grid {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

@@ -1,64 +1,66 @@
 :root,
 :root[data-theme='dark'] {
-  --bg-base: #0d0f14;
-  --bg-elevated: rgba(22, 25, 34, 0.82);
-  --bg-card: rgba(25, 29, 39, 0.76);
-  --bg-card-hover: rgba(33, 38, 52, 0.88);
-  --bg-input: rgba(15, 18, 25, 0.72);
-  --bg-pill: rgba(255, 255, 255, 0.06);
-  --bg-pill-hover: rgba(255, 255, 255, 0.11);
-  --bg-overlay: rgba(6, 8, 12, 0.68);
+  --bg-base: #0e1015;
+  --bg-elevated: rgba(20, 23, 31, 0.92);
+  --bg-card: #151820;
+  --bg-card-hover: #1b1f2a;
+  --bg-input: #10131a;
+  --bg-pill: rgba(255, 255, 255, 0.045);
+  --bg-pill-hover: rgba(255, 255, 255, 0.085);
+  --bg-overlay: rgba(6, 8, 12, 0.65);
 
-  --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.16);
+  --border-subtle: rgba(255, 255, 255, 0.07);
+  --border-hairline: rgba(255, 255, 255, 0.045);
+  --border-strong: rgba(255, 255, 255, 0.14);
 
-  --text-primary: #f1f3f9;
-  --text-secondary: #a1a8bc;
-  --text-muted: #6e768c;
+  --text-primary: #eceff5;
+  --text-secondary: #98a1b3;
+  --text-muted: #626b7e;
 
-  --accent: #a78bfa;
-  --accent-strong: #8b5cf6;
-  --accent-soft: rgba(167, 139, 250, 0.16);
-  --accent-border: rgba(167, 139, 250, 0.4);
+  --accent: #9588f7;
+  --accent-strong: #7b6cf0;
+  --accent-soft: rgba(149, 136, 247, 0.13);
+  --accent-border: rgba(149, 136, 247, 0.34);
 
-  --danger: #ff4757;
-  --danger-soft: rgba(255, 71, 87, 0.15);
-  --success: #2ed573;
+  --danger: #e55353;
+  --danger-soft: rgba(229, 83, 83, 0.13);
+  --success: #34b37e;
 
-  --shadow-lg: 0 20px 50px rgba(0, 0, 0, 0.45);
-  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.32);
+  --shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.42);
+  --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.22);
 
   color-scheme: dark;
 }
 
 :root[data-theme='light'] {
-  --bg-base: #f4f6fb;
-  --bg-elevated: rgba(255, 255, 255, 0.88);
-  --bg-card: rgba(255, 255, 255, 0.9);
-  --bg-card-hover: rgba(255, 255, 255, 1);
-  --bg-input: rgba(241, 244, 250, 0.92);
-  --bg-pill: rgba(15, 23, 42, 0.05);
-  --bg-pill-hover: rgba(15, 23, 42, 0.09);
-  --bg-overlay: rgba(15, 23, 42, 0.38);
+  --bg-base: #f5f6f8;
+  --bg-elevated: rgba(255, 255, 255, 0.92);
+  --bg-card: #ffffff;
+  --bg-card-hover: #f8f9fb;
+  --bg-input: #f1f3f6;
+  --bg-pill: rgba(15, 23, 42, 0.045);
+  --bg-pill-hover: rgba(15, 23, 42, 0.08);
+  --bg-overlay: rgba(15, 23, 42, 0.36);
 
-  --border-subtle: rgba(15, 23, 42, 0.09);
-  --border-strong: rgba(15, 23, 42, 0.18);
+  --border-subtle: rgba(15, 23, 42, 0.08);
+  --border-hairline: rgba(15, 23, 42, 0.055);
+  --border-strong: rgba(15, 23, 42, 0.16);
 
   --text-primary: #141824;
-  --text-secondary: #4e5870;
-  --text-muted: #848ea6;
+  --text-secondary: #535d72;
+  --text-muted: #8a94a8;
 
-  --accent: #7c3aed;
-  --accent-strong: #6d28d9;
-  --accent-soft: rgba(124, 58, 237, 0.11);
-  --accent-border: rgba(124, 58, 237, 0.35);
+  --accent: #6d5ce7;
+  --accent-strong: #5f4ee0;
+  --accent-soft: rgba(109, 92, 231, 0.1);
+  --accent-border: rgba(109, 92, 231, 0.3);
 
-  --danger: #e11d48;
-  --danger-soft: rgba(225, 29, 72, 0.1);
-  --success: #16a34a;
+  --danger: #dc3c4d;
+  --danger-soft: rgba(220, 60, 77, 0.1);
+  --success: #1f9d69;
 
-  --shadow-lg: 0 20px 45px rgba(15, 23, 42, 0.14);
-  --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08);
+  --shadow-lg: 0 18px 40px rgba(15, 23, 42, 0.12);
+  --shadow-md: 0 4px 16px rgba(15, 23, 42, 0.05);
 
   color-scheme: light;
 }
@@ -73,6 +75,7 @@ html,
 body,
 #app {
   height: 100%;
+  height: 100dvh;
   margin: 0;
   padding: 0;
 }
@@ -86,15 +89,11 @@ body {
 }
 
 :root[data-theme='dark'] body {
-  background-image:
-    radial-gradient(circle at 12% 10%, rgba(139, 92, 246, 0.12), transparent 36%),
-    radial-gradient(circle at 88% 85%, rgba(46, 213, 115, 0.07), transparent 38%);
+  background-image: none;
 }
 
 :root[data-theme='light'] body {
-  background-image:
-    radial-gradient(circle at 12% 10%, rgba(124, 58, 237, 0.08), transparent 38%),
-    radial-gradient(circle at 88% 85%, rgba(46, 213, 115, 0.06), transparent 40%);
+  background-image: none;
 }
 
 button,
@@ -219,10 +218,21 @@ kbd {
   width: 100%;
   max-width: 540px;
   max-height: 85vh;
+  max-height: 85dvh;
   overflow-y: auto;
   background: var(--bg-elevated);
   backdrop-filter: blur(22px);
   border: 1px solid var(--border-strong);
   border-radius: 18px;
   box-shadow: var(--shadow-lg);
+}
+
+@media (max-width: 640px) {
+  .modal-backdrop {
+    padding: 12px;
+  }
+  .modal-card {
+    max-height: 88dvh;
+    border-radius: 16px;
+  }
 }
