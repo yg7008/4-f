@@ -16,9 +16,7 @@ import {
   getAllFocusSessions,
   getAllTasks,
   getMediaByTask,
-  isAppInitialized,
   loadSettings,
-  markAppInitialized,
   putFocusSession,
   putMedia,
   putTask,
@@ -83,65 +81,6 @@ watch(
   { deep: true },
 )
 
-function createStarterTasks(): TaskItem[] {
-  const now = new Date()
-  const iso = now.toISOString()
-  const today18 = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 18, 0, 0).toISOString()
-  const tomorrow15 = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 15, 0, 0).toISOString()
-  const nextWeek = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 4, 18, 0, 0).toISOString()
-
-  return [
-    {
-      id: generateId(),
-      title: '完成本周核心交付物评审',
-      notes: '可直接点击任务卡片打开右侧详情抽屉，支持添加本地图片与文件附件。',
-      quadrant: 'urgentImportant',
-      dueDate: today18,
-      isCompleted: false,
-      createdAt: iso,
-      updatedAt: iso,
-      imageIds: [],
-      attachmentIds: [],
-    },
-    {
-      id: generateId(),
-      title: '梳理下月产品路线图与关键里程碑',
-      notes: '重要不紧急的事项决定长期复利，建议在专注模式中推进。',
-      quadrant: 'notUrgentImportant',
-      dueDate: nextWeek,
-      isCompleted: false,
-      createdAt: iso,
-      updatedAt: iso,
-      imageIds: [],
-      attachmentIds: [],
-    },
-    {
-      id: generateId(),
-      title: '同步设计稿反馈并确认排期',
-      notes: '可以拖拽任务卡片到任意象限快速重新分类。',
-      quadrant: 'urgentNotImportant',
-      dueDate: tomorrow15,
-      isCompleted: false,
-      createdAt: iso,
-      updatedAt: iso,
-      imageIds: [],
-      attachmentIds: [],
-    },
-    {
-      id: generateId(),
-      title: '整理收藏夹与临时笔记',
-      notes: '所有数据均保存在浏览器本地 IndexedDB，完全离线可用。',
-      quadrant: 'notUrgentNotImportant',
-      dueDate: null,
-      isCompleted: false,
-      createdAt: iso,
-      updatedAt: iso,
-      imageIds: [],
-      attachmentIds: [],
-    },
-  ]
-}
-
 function checkOverduePopup(): void {
   nowTick.value = Date.now()
   if (!settings.value.overdueReminderEnabled) return
@@ -171,17 +110,7 @@ export async function initFocusStore(): Promise<void> {
   applyTheme(settings.value.theme)
 
   const [loadedTasks, loadedSessions] = await Promise.all([getAllTasks(), getAllFocusSessions()])
-  if (loadedTasks.length === 0 && !isAppInitialized()) {
-    const starter = createStarterTasks()
-    await replaceAllTasks(starter)
-    markAppInitialized()
-    tasks.value = starter
-  } else {
-    tasks.value = loadedTasks
-    if (!isAppInitialized()) {
-      markAppInitialized()
-    }
-  }
+  tasks.value = loadedTasks
   focusSessions.value = loadedSessions.sort((a, b) => b.completedAt.localeCompare(a.completedAt))
   isReady.value = true
 

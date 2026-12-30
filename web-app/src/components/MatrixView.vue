@@ -70,9 +70,7 @@ function backToOverview(): void {
           type="button"
           class="overview-card"
           :class="{
-            'is-muted':
-              meta.key === 'notUrgentNotImportant' ||
-              getQuadrantSummary(meta.key).activeCount === 0,
+            'is-muted': meta.key === 'notUrgentNotImportant',
           }"
           :style="{ '--q-color': meta.color, '--q-rgb': meta.rgb }"
           @click="openQuadrant(meta.key)"

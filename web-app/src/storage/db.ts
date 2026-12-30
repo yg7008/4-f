@@ -9,7 +9,6 @@ const STORE_MEDIA = 'media'
 const STORE_SESSIONS = 'focusSessions'
 
 const SETTINGS_KEY = 'focus_web_settings_v1'
-const INITIALIZED_KEY = 'focus_web_initialized_v1'
 
 let dbPromise: Promise<IDBDatabase> | null = null
 
@@ -180,12 +179,4 @@ export function saveSettings(settings: AppSettings): void {
   } catch {
     // ignore storage quota errors
   }
-}
-
-export function isAppInitialized(): boolean {
-  return localStorage.getItem(INITIALIZED_KEY) === '1'
-}
-
-export function markAppInitialized(): void {
-  localStorage.setItem(INITIALIZED_KEY, '1')
 }
